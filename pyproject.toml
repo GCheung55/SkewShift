@@ -32,3 +32,4 @@ skewshift = ["ui/*.html", "assets/*.stl"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]

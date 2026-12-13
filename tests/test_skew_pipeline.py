@@ -1,0 +1,403 @@
+"""Integration tests for OrcaSlicer plugin entrypoint and SkewShiftPipeline."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import re
+import pytest
+
+from skewshift.gcode_processor import BedBounds
+from skewshift.profile_store import PROFILES_FILENAME, ProfileStore
+from skewshift.skew_pipeline import (
+    PIPELINE_NAME,
+    SkewShiftPipeline,
+    parse_printable_area,
+    render_config_ui_html,
+)
+from tests.fakes.orca_stub import (
+    PluginResult,
+    SlicingPipelineContext,
+    Step,
+    install_orca_stub,
+)
+
+FIXTURES_DIR = Path(__file__).parent / "fixtures"
+STANDARD_AREA = ["0,0", "256,0", "256,256", "0,256"]
+
+
+def _seed_profile(
+    storage_dir: Path,
+    name: str = "Workshop-X1C",
+    *,
+    s_xy: float = 0.002,
+    s_xz: float = 0.0,
+    s_yz: float = 0.0,
+    out_of_bounds_policy: str = "error",
+    allow_firmware_skew_coexistence: bool = False,
+) -> ProfileStore:
+    store = ProfileStore(storage_dir)
+    store.upsert_profile(
+        name,
+        {
+            "input_mode": "tangent",
+            "factors": {"s_xy": s_xy, "s_xz": s_xz, "s_yz": s_yz},
+        },
+    )
+    store.save_global_settings(
+        {
+            "arc_tolerance_mm": 0.01,
+            "arc_min_segment_mm": 0.05,
+            "out_of_bounds_policy": out_of_bounds_policy,
+            "allow_firmware_skew_coexistence": allow_firmware_skew_coexistence,
+        }
+    )
+    return store
+
+
+def test_plugin_registration_and_zero_permission_requests(tmp_path: Path) -> None:
+    with install_orca_stub(tmp_path) as stub:
+        import skewshift
+        import orca
+
+        assert stub.plugin_class is skewshift.SkewShiftPlugin
+        assert issubclass(skewshift.SkewShiftPlugin, orca.base)
+        assert stub.permission_requests == []
+
+        cap = stub.get_capability(PIPELINE_NAME)
+        assert isinstance(cap, skewshift.SkewShiftPipeline)
+        assert isinstance(cap, orca.slicing.SlicingPipelineCapabilityBase)
+        assert ";" not in cap.get_name()
+        assert cap.get_default_config() == {"profile": ""}
+        assert cap.has_config_ui() is True
+
+
+def test_parse_printable_area_corner_center_and_invalid_formats() -> None:
+    assert parse_printable_area(STANDARD_AREA) == BedBounds(0.0, 256.0, 0.0, 256.0)
+    assert parse_printable_area(["0x0", "256x0", "256x256", "0x256"]) == BedBounds(
+        0.0, 256.0, 0.0, 256.0
+    )
+    assert parse_printable_area("0x0,256x0,256x256,0x256") == BedBounds(
+        0.0, 256.0, 0.0, 256.0
+    )
+    delta = parse_printable_area(["-110,-110", "110,-110", "110,110", "-110,110"])
+    assert delta == BedBounds(-110.0, 110.0, -110.0, 110.0)
+    assert delta.center_xy == (0.0, 0.0)
+
+    assert parse_printable_area([(0, 0), (200, 0), (200, 200), (0, 200)]) == BedBounds(
+        0.0, 200.0, 0.0, 200.0
+    )
+
+    for bad in (None, "", ["0,0", "10,0"], ["0,0", "0,0", "0,10"], ["nan,0", "10,0", "10,10"]):
+        with pytest.raises(ValueError):
+            parse_printable_area(bad)
+
+
+def test_get_config_ui_escapes_names_and_handles_corrupt_store(tmp_path: Path) -> None:
+    _seed_profile(tmp_path, 'Printer"</script><script>alert(1)</script>')
+    _seed_profile(tmp_path, "Alpha")
+
+    with install_orca_stub(tmp_path) as stub:
+        cap = stub.get_capability(PIPELINE_NAME)
+        html = cap.get_config_ui()
+
+        assert "innerHTML" not in html
+        assert "</script><script>" not in html
+        assert "\\u003c/script\\u003e" in html
+        assert "window.orca.getConfig" in html
+        assert "window.orca.saveConfig" in html
+        assert "var(--orca-" in html
+
+        # Corrupt store yields inline error payload cleanly instead of crashing UI.
+        (tmp_path / PROFILES_FILENAME).write_text("{corrupt", encoding="utf-8")
+        err_html = cap.get_config_ui()
+        assert "Corrupt JSON" in err_html
+        assert '"profiles": []' in err_html
+
+    # Direct helper check matches as well.
+    direct = render_config_ui_html(["One"], error_message="Test <warn>")
+    assert "\\u003cwarn\\u003e" in direct
+
+
+def test_skip_gates_and_missing_or_corrupt_profile_errors(tmp_path: Path) -> None:
+    _seed_profile(tmp_path, "ZeroSkew", s_xy=0.0, s_xz=0.0, s_yz=0.0)
+    gcode = tmp_path / "part.gcode"
+    gcode.write_text("; LAYER_CHANGE\nG1 X10 Y10 E1\n", encoding="utf-8")
+
+    with install_orca_stub(tmp_path) as stub:
+        cap = stub.get_capability(PIPELINE_NAME)
+
+        # Wrong slicing step skips cleanly.
+        res_step = cap.execute(
+            SlicingPipelineContext(step=Step.posSlice, gcode_path=gcode, config_values={"printable_area": STANDARD_AREA})
+        )
+        assert res_step.status == PluginResult.Skipped
+
+        # Empty profile config skips cleanly.
+        assert cap.save_config(json.dumps({"profile": ""}))
+        res_empty = cap.execute(
+            SlicingPipelineContext(gcode_path=gcode, config_values={"printable_area": STANDARD_AREA})
+        )
+        assert res_empty.status == PluginResult.Skipped
+        assert "No SkewShift profile" in res_empty.message
+
+        # Zero-factor profile skips cleanly without modifying file.
+        assert cap.save_config(json.dumps({"profile": "ZeroSkew"}))
+        before = gcode.read_text(encoding="utf-8")
+        res_zero = cap.execute(
+            SlicingPipelineContext(gcode_path=gcode, config_values={"printable_area": STANDARD_AREA})
+        )
+        assert res_zero.status == PluginResult.Skipped
+        assert gcode.read_text(encoding="utf-8") == before
+
+        # Missing configured profile raises RecoverableError naming profile.
+        assert cap.save_config(json.dumps({"profile": "DeletedPrinter"}))
+        res_missing = cap.execute(
+            SlicingPipelineContext(gcode_path=gcode, config_values={"printable_area": STANDARD_AREA})
+        )
+        assert res_missing.status == PluginResult.RecoverableError
+        assert "DeletedPrinter" in res_missing.message
+
+        # Corrupt profiles.json fails loudly and preserves corrupt file.
+        raw_corrupt = "{not-valid-json"
+        (tmp_path / PROFILES_FILENAME).write_text(raw_corrupt, encoding="utf-8")
+        res_corrupt = cap.execute(
+            SlicingPipelineContext(gcode_path=gcode, config_values={"printable_area": STANDARD_AREA})
+        )
+        assert res_corrupt.status == PluginResult.RecoverableError
+        assert (tmp_path / PROFILES_FILENAME).read_text(encoding="utf-8") == raw_corrupt
+
+
+def test_bgcode_magic_triggers_recoverable_error(tmp_path: Path) -> None:
+    _seed_profile(tmp_path, "X1C")
+    bgcode = tmp_path / "model.gcode"
+    bgcode.write_bytes(b"GCDE\x01\x00\x00\x00binary-payload")
+
+    with install_orca_stub(tmp_path) as stub:
+        cap = stub.get_capability(PIPELINE_NAME)
+        cap.save_config(json.dumps({"profile": "X1C"}))
+        res = cap.execute(
+            SlicingPipelineContext(gcode_path=bgcode, config_values={"printable_area": STANDARD_AREA})
+        )
+        assert res.status == PluginResult.RecoverableError
+        assert "Binary G-code" in res.message
+        assert bgcode.read_bytes().startswith(b"GCDE")
+
+
+@pytest.mark.parametrize(
+    ("fixture_name", "area"),
+    [
+        ("bambu_x1c.gcode", STANDARD_AREA),
+        ("klipper.gcode", STANDARD_AREA),
+        ("marlin.gcode", STANDARD_AREA),
+    ],
+)
+def test_pipeline_end_to_end_real_fixtures_and_large_idempotency(
+    tmp_path: Path, fixture_name: str, area: list[str]
+) -> None:
+    _seed_profile(tmp_path, "Workshop-X1C", s_xy=0.002, s_xz=-0.001, s_yz=0.001)
+    src_text = (FIXTURES_DIR / fixture_name).read_text(encoding="utf-8")
+    # Pad header comments past 4 KB to ensure line-1 marker beats 4 KB limit.
+    pad_block = "".join(f"; filler metadata line {i:03d} {'x' * 80}\n" for i in range(60))
+    input_lines = (pad_block + src_text).splitlines(keepends=True)
+    work_gcode = tmp_path / fixture_name
+    work_gcode.write_text("".join(input_lines), encoding="utf-8")
+
+    with install_orca_stub(tmp_path) as stub:
+        cap = stub.get_capability(PIPELINE_NAME)
+        cap.save_config(json.dumps({"profile": "Workshop-X1C"}))
+        ctx = SlicingPipelineContext(
+            gcode_path=work_gcode,
+            config_values={"printable_area": area},
+            host=stub.module.host,
+        )
+
+        res1 = cap.execute(ctx)
+        assert res1.status == PluginResult.Success
+
+        out_lines = work_gcode.read_text(encoding="utf-8").splitlines(keepends=True)
+        assert out_lines[0].startswith('; SKEWSHIFT_APPLIED profile="Workshop-X1C"')
+
+        # Line 1 marker + verbatim preamble before first ; LAYER_CHANGE.
+        in_body_start = next(
+            i for i, l in enumerate(input_lines) if l.startswith("; LAYER_CHANGE")
+        )
+        out_body_start = next(
+            i for i, l in enumerate(out_lines) if l.startswith("; LAYER_CHANGE")
+        )
+        assert out_lines[1:out_body_start] == input_lines[:in_body_start]
+
+        # Verbatim epilogue from end marker through EOF.
+        epilogue_prefixes = (
+            "; EXECUTABLE_BLOCK_END",
+            "; MACHINE_END_GCODE",
+            "; END_GCODE",
+        )
+        in_epi_start = next(
+            i for i, l in enumerate(input_lines) if l.startswith(epilogue_prefixes)
+        )
+        out_epi_start = next(
+            i for i, l in enumerate(out_lines) if l.startswith(epilogue_prefixes)
+        )
+        assert out_lines[out_epi_start:] == input_lines[in_epi_start:]
+
+        # Verbatim AMS / CP TOOLCHANGE pause block in bambu_x1c.gcode.
+        if fixture_name == "bambu_x1c.gcode":
+            in_tc_start = next(
+                i for i, l in enumerate(input_lines) if l.startswith("; CP TOOLCHANGE START")
+            )
+            in_tc_end = next(
+                i for i, l in enumerate(input_lines) if l.startswith("; CP TOOLCHANGE END")
+            )
+            out_tc_start = next(
+                i for i, l in enumerate(out_lines) if l.startswith("; CP TOOLCHANGE START")
+            )
+            out_tc_end = next(
+                i for i, l in enumerate(out_lines) if l.startswith("; CP TOOLCHANGE END")
+            )
+            assert out_lines[out_tc_start : out_tc_end + 1] == input_lines[in_tc_start : in_tc_end + 1]
+
+        # Zero G2/G3 arcs may remain inside active printable BODY.
+        for line in out_lines[out_body_start:out_epi_start]:
+            code_only = line.split(";", 1)[0]
+            assert not re.search(r"\bG0*[23]\b", code_only, re.IGNORECASE)
+
+        # Re-running must detect `; SKEWSHIFT_APPLIED` within first 4 KB and skip cleanly.
+        after_first_bytes = work_gcode.read_bytes()
+        res2 = cap.execute(ctx)
+        assert res2.status == PluginResult.Skipped
+        assert "Already skew-compensated" in res2.message
+        assert work_gcode.read_bytes() == after_first_bytes
+        assert not (tmp_path / f"{fixture_name}.skew.tmp").exists()
+
+
+def test_center_origin_bed_pivots_around_zero(tmp_path: Path) -> None:
+    _seed_profile(tmp_path, "Delta", s_xy=0.01)
+    gcode = tmp_path / "delta.gcode"
+    gcode.write_text(
+        "; EXECUTABLE_BLOCK_START\n; LAYER_CHANGE\nG1 X50 Y0 Z0.2 E1.0\nG1 X0 Y50 E1.0\n; EXECUTABLE_BLOCK_END\n",
+        encoding="utf-8",
+    )
+
+    with install_orca_stub(tmp_path) as stub:
+        cap = stub.get_capability(PIPELINE_NAME)
+        cap.save_config(json.dumps({"profile": "Delta"}))
+        res = cap.execute(
+            SlicingPipelineContext(
+                gcode_path=gcode,
+                config_values={
+                    "printable_area": ["-110,-110", "110,-110", "110,110", "-110,110"]
+                },
+            )
+        )
+        assert res.status == PluginResult.Success
+        out_lines = gcode.read_text(encoding="utf-8").splitlines()
+        # Pivot is (0, 0): at (50, 0) X'=50.0000; at (0, 50) X'=-0.5000.
+        assert "G1 X50.0000 Y0.0000 Z0.2 E1.00000" in out_lines
+        assert "G1 X-0.5000 Y50.0000 E1.00000" in out_lines
+
+
+def test_firmware_double_skew_guardrail_and_coexistence(tmp_path: Path) -> None:
+    gcode = tmp_path / "klipper_fw.gcode"
+    base_gcode = (
+        "; EXECUTABLE_BLOCK_START\n"
+        "SET_SKEW XY=141.5,141.3,100.0\n"
+        "; LAYER_CHANGE\n"
+        "G1 X50 Y50 E1.0\n"
+        "; EXECUTABLE_BLOCK_END\n"
+    )
+    gcode.write_text(base_gcode, encoding="utf-8")
+    store = _seed_profile(tmp_path, "X1C", allow_firmware_skew_coexistence=False)
+
+    with install_orca_stub(tmp_path) as stub:
+        cap = stub.get_capability(PIPELINE_NAME)
+        cap.save_config(json.dumps({"profile": "X1C"}))
+        ctx = SlicingPipelineContext(
+            gcode_path=gcode,
+            config_values={"printable_area": STANDARD_AREA},
+        )
+
+        # Reject double-skew by default and leave input file intact.
+        res_block = cap.execute(ctx)
+        assert res_block.status == PluginResult.RecoverableError
+        assert "SET_SKEW" in res_block.message
+        assert gcode.read_text(encoding="utf-8") == base_gcode
+
+        # SET_SKEW CLEAR=1 is allowed cleanly.
+        gcode.write_text(
+            base_gcode.replace("SET_SKEW XY=141.5,141.3,100.0", "SET_SKEW CLEAR=1"),
+            encoding="utf-8",
+        )
+        res_clear = cap.execute(ctx)
+        assert res_clear.status == PluginResult.Success
+
+        # Coexistence opt-in allows active SET_SKEW with a diagnostic note.
+        gcode.write_text(base_gcode, encoding="utf-8")
+        store.save_global_settings({"allow_firmware_skew_coexistence": True})
+        res_coexist = cap.execute(ctx)
+        assert res_coexist.status == PluginResult.Success
+        assert "SET_SKEW" in res_coexist.message
+
+
+def test_out_of_bounds_error_vs_log_policy(tmp_path: Path) -> None:
+    gcode_src = (
+        "; EXECUTABLE_BLOCK_START\n"
+        "; LAYER_CHANGE\n"
+        "G1 X255.9 Y255.0 Z0.2 E1.0\n"
+        "; EXECUTABLE_BLOCK_END\n"
+    )
+    gcode = tmp_path / "edge.gcode"
+    gcode.write_text(gcode_src, encoding="utf-8")
+    store = _seed_profile(tmp_path, "EdgeSkew", s_xy=-0.02, out_of_bounds_policy="error")
+
+    with install_orca_stub(tmp_path) as stub:
+        cap = stub.get_capability(PIPELINE_NAME)
+        cap.save_config(json.dumps({"profile": "EdgeSkew"}))
+        ctx = SlicingPipelineContext(
+            gcode_path=gcode,
+            config_values={"printable_area": STANDARD_AREA},
+        )
+
+        res_err = cap.execute(ctx)
+        assert res_err.status == PluginResult.RecoverableError
+        assert "bed bounds" in res_err.message
+        assert gcode.read_text(encoding="utf-8") == gcode_src
+        assert not (tmp_path / "edge.gcode.skew.tmp").exists()
+
+        store.save_global_settings({"out_of_bounds_policy": "log"})
+        res_log = cap.execute(ctx)
+        assert res_log.status == PluginResult.Success
+        assert "exceeded bed bounds" in res_log.message
+
+
+def test_mid_stream_cancellation_cleans_up_temp_file(tmp_path: Path) -> None:
+    _seed_profile(tmp_path, "CancelProf", s_xy=0.002)
+    lines = ["; EXECUTABLE_BLOCK_START\n", "; LAYER_CHANGE\n"]
+    lines.extend("G1 X100 Y100 E0.01\n" for _ in range(50_010))
+    lines.append("; EXECUTABLE_BLOCK_END\n")
+    raw_gcode = "".join(lines)
+    gcode = tmp_path / "big_cancel.gcode"
+    gcode.write_text(raw_gcode, encoding="utf-8")
+
+    calls = 0
+
+    def cancel_after_first_poll() -> bool:
+        nonlocal calls
+        calls += 1
+        # call 1: pre-stream check (False); call 2: line 50,000 poll (True)
+        return calls >= 2
+
+    with install_orca_stub(tmp_path) as stub:
+        cap = stub.get_capability(PIPELINE_NAME)
+        cap.save_config(json.dumps({"profile": "CancelProf"}))
+        res = cap.execute(
+            SlicingPipelineContext(
+                gcode_path=gcode,
+                config_values={"printable_area": STANDARD_AREA},
+                cancel_fn=cancel_after_first_poll,
+            )
+        )
+        assert res.status == PluginResult.Skipped
+        assert "Cancelled" in res.message
+        assert not (tmp_path / "big_cancel.gcode.skew.tmp").exists()
+        assert gcode.read_text(encoding="utf-8") == raw_gcode
