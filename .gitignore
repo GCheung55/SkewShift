@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# macOS and SkewShift temporary files
+.DS_Store
+*.skew.tmp
+
