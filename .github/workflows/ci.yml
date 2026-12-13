@@ -17,7 +17,7 @@ jobs:
   repo-checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Validate GitHub YAML files
         run: |
@@ -68,7 +68,7 @@ jobs:
   python-tests-and-wheel:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check for pyproject.toml
         id: pkg
@@ -82,7 +82,7 @@ jobs:
 
       - name: Set up Python 3.12
         if: steps.pkg.outputs.has_pyproject == 'true'
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 

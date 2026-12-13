@@ -12,10 +12,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -78,7 +78,7 @@ jobs:
             --clobber
 
       - name: Upload wheel artifact for Orca Cloud job
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: skewshift-wheel
           path: dist/skewshift-*-py3-none-any.whl
@@ -94,10 +94,10 @@ jobs:
       DESCRIPTION_FILE: docs/orca-cloud.md
       PUBLISH_URL: ${{ vars.ORCA_CLOUD_PUBLISH_URL }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download built wheel
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: skewshift-wheel
           path: dist
