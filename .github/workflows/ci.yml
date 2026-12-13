@@ -1,0 +1,131 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "ci-${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  repo-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Validate GitHub YAML files
+        run: |
+          ruby -ryaml -e '
+          files = Dir.glob(".github/**/*.{yml,yaml}").sort
+          raise "No YAML files found under .github" if files.empty?
+          files.each do |path|
+            YAML.safe_load(File.read(path), aliases: true)
+            puts "YAML OK: #{path}"
+          end
+          '
+
+      - name: Validate documentation links and Orca Cloud listing
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+
+          link_re = re.compile(r"(!?)\[[^\]]*\]\(([^)]+)\)")
+          doc_files = [
+              "README.md",
+              "CONTRIBUTING.md",
+              "CHANGELOG.md",
+              "SECURITY.md",
+              "RELEASE.md",
+              "docs/design/initial-spec.md",
+          ]
+
+          for rel in doc_files:
+              text = open(rel, encoding="utf-8").read()
+              for is_img, target in link_re.findall(text):
+                  if target.startswith(("http://", "https://", "#")):
+                      continue
+                  target_path = os.path.normpath(
+                      os.path.join(os.path.dirname(rel), target.split("#")[0])
+                  )
+                  assert os.path.exists(target_path), f"{rel}: broken link {target}"
+
+          orca_text = open("docs/orca-cloud.md", encoding="utf-8").read()
+          assert 100 <= len(orca_text) <= 10000, f"docs/orca-cloud.md length={len(orca_text)}"
+          for is_img, target in link_re.findall(orca_text):
+              if not is_img and not target.startswith(("https://", "#")):
+                  raise AssertionError(f"docs/orca-cloud.md has relative link: {target}")
+
+          print(f"Docs OK (docs/orca-cloud.md chars={len(orca_text)})")
+          PY
+
+  python-tests-and-wheel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check for pyproject.toml
+        id: pkg
+        run: |
+          if [ -f pyproject.toml ]; then
+            echo "has_pyproject=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_pyproject=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping Python tests and wheel build until pyproject.toml is added in Slice 1."
+          fi
+
+      - name: Set up Python 3.12
+        if: steps.pkg.outputs.has_pyproject == 'true'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install package with dev dependencies
+        if: steps.pkg.outputs.has_pyproject == 'true'
+        run: python -m pip install --upgrade pip build && pip install -e ".[dev]"
+
+      - name: Run pytest
+        if: steps.pkg.outputs.has_pyproject == 'true'
+        run: pytest
+
+      - name: Build pure-Python wheel
+        if: steps.pkg.outputs.has_pyproject == 'true'
+        run: python -m build --wheel
+
+      - name: Validate wheel metadata and tags
+        if: steps.pkg.outputs.has_pyproject == 'true'
+        run: |
+          python3 - <<'PY'
+          import glob
+          import zipfile
+
+          wheels = glob.glob("dist/skewshift-*-py3-none-any.whl")
+          assert len(wheels) == 1, f"Expected 1 py3-none-any wheel, got {wheels}"
+          whl_path = wheels[0]
+
+          with zipfile.ZipFile(whl_path) as zf:
+              names = zf.namelist()
+              dist_infos = {n.split("/")[0] for n in names if ".dist-info/" in n}
+              assert len(dist_infos) == 1, f"Expected 1 .dist-info dir, got {dist_infos}"
+              di = next(iter(dist_infos))
+              for required in ("METADATA", "WHEEL", "RECORD"):
+                  assert f"{di}/{required}" in names, f"Missing {di}/{required}"
+
+              wheel_txt = zf.read(f"{di}/WHEEL").decode("utf-8")
+              assert "Tag: py3-none-any" in wheel_txt, f"Unexpected WHEEL tags:\n{wheel_txt}"
+
+              meta_txt = zf.read(f"{di}/METADATA").decode("utf-8")
+              assert "Name: skewshift" in meta_txt, "Missing Name: skewshift in METADATA"
+              assert "Version: " in meta_txt, "Missing Version in METADATA"
+              for line in meta_txt.splitlines():
+                  if line.startswith("Requires-Dist:") and "; extra ==" not in line:
+                      raise AssertionError(f"Unexpected runtime dependency in METADATA: {line}")
+
+          print(f"Wheel OK: {whl_path}")
+          PY

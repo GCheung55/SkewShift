@@ -1,0 +1,140 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  build-and-attach:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Verify release tag matches pyproject.toml version
+        run: |
+          python3 - <<'PY'
+          import os
+          import tomllib
+
+          assert os.path.exists("pyproject.toml"), "pyproject.toml is required to build a release wheel"
+          tag_version = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+          with open("pyproject.toml", "rb") as f:
+              data = tomllib.load(f)
+          pkg_version = data["project"]["version"]
+          assert pkg_version == tag_version, f"Tag {tag_version} != pyproject.toml {pkg_version}"
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_f:
+              env_f.write(f"RELEASE_VERSION={pkg_version}\n")
+          PY
+
+      - name: Install package with dev dependencies
+        run: python -m pip install --upgrade pip build && pip install -e ".[dev]"
+
+      - name: Run pytest
+        run: pytest
+
+      - name: Build and validate wheel
+        run: |
+          python -m build --wheel
+          python3 - <<'PY'
+          import os
+          import zipfile
+
+          ver = os.environ["RELEASE_VERSION"]
+          whl_path = f"dist/skewshift-{ver}-py3-none-any.whl"
+          assert os.path.exists(whl_path), f"Missing expected wheel: {whl_path}"
+          with zipfile.ZipFile(whl_path) as zf:
+              names = zf.namelist()
+              dist_infos = {n.split("/")[0] for n in names if ".dist-info/" in n}
+              assert len(dist_infos) == 1, f"Expected 1 .dist-info dir, got {dist_infos}"
+              di = next(iter(dist_infos))
+              for required in ("METADATA", "WHEEL", "RECORD"):
+                  assert f"{di}/{required}" in names, f"Missing {di}/{required}"
+              wheel_txt = zf.read(f"{di}/WHEEL").decode("utf-8")
+              assert "Tag: py3-none-any" in wheel_txt, f"Unexpected WHEEL tags:\n{wheel_txt}"
+          print(f"Verified release wheel: {whl_path}")
+          PY
+
+      - name: Generate SHA-256 checksum
+        run: |
+          cd dist
+          sha256sum "skewshift-${RELEASE_VERSION}-py3-none-any.whl" > "skewshift-${RELEASE_VERSION}-py3-none-any.whl.sha256"
+
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" \
+            "dist/skewshift-${RELEASE_VERSION}-py3-none-any.whl" \
+            "dist/skewshift-${RELEASE_VERSION}-py3-none-any.whl.sha256" \
+            --clobber
+
+      - name: Upload wheel artifact for Orca Cloud job
+        uses: actions/upload-artifact@v7
+        with:
+          name: skewshift-wheel
+          path: dist/skewshift-*-py3-none-any.whl
+
+  publish-orcacloud:
+    runs-on: ubuntu-latest
+    needs: build-and-attach
+    if: ${{ vars.ORCA_CLOUD_PUBLISH_URL != '' }}
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      DESCRIPTION_FILE: docs/orca-cloud.md
+      PUBLISH_URL: ${{ vars.ORCA_CLOUD_PUBLISH_URL }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download built wheel
+        uses: actions/download-artifact@v8
+        with:
+          name: skewshift-wheel
+          path: dist
+
+      - name: Validate Orca Cloud description
+        run: |
+          python3 - <<'PY'
+          import os
+          text = open(os.environ["DESCRIPTION_FILE"], encoding="utf-8").read()
+          assert 100 <= len(text) <= 10000, f"{os.environ['DESCRIPTION_FILE']} length={len(text)} outside 100..10000"
+          PY
+
+      - name: Publish release to Orca Cloud
+        run: |
+          set -euo pipefail
+          oidc_token="$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=orcacloud" | jq -r .value)"
+          version="${GITHUB_REF_NAME#v}"
+          changelog="$(jq -r '.release.body // ""' "$GITHUB_EVENT_PATH" | head -c 4000)"
+          metadata="$(jq -cn --arg version "$version" --arg changelog "$changelog" \
+            --rawfile description "$DESCRIPTION_FILE" --arg description_path "$DESCRIPTION_FILE" \
+            '{version: $version, description: $description, description_path: $description_path}
+             + (if $changelog == "" then {} else {changelog: $changelog} end)')"
+          shopt -s nullglob
+          wheels=(dist/skewshift-*-py3-none-any.whl)
+          if [ "${#wheels[@]}" -ne 1 ]; then
+            echo "Expected 1 wheel in dist/, found ${#wheels[@]}" >&2
+            exit 1
+          fi
+          status="$(curl -sS -o response.json -w '%{http_code}' \
+            -H "Authorization: Bearer $oidc_token" \
+            -F "metadata=$metadata" \
+            -F "files=@${wheels[0]}" \
+            "$PUBLISH_URL")"
+          if [ "$status" != "201" ]; then
+            echo "Publish failed with HTTP $status" >&2
+            jq -c '.error // .' response.json >&2 || true
+            exit 1
+          fi
+          jq -c --arg status "$status" --arg version "$version" '{status: $status, version: $version, level: .security.level}' response.json
