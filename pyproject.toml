@@ -24,6 +24,7 @@ Repository = "https://github.com/GCheung55/SkewShift"
 Issues = "https://github.com/GCheung55/SkewShift/issues"
 
 [tool.setuptools.packages.find]
+where = ["src"]
 include = ["skewshift*"]
 
 [tool.setuptools.package-data]

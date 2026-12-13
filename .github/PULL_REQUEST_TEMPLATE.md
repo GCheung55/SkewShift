@@ -30,7 +30,7 @@ Check the applicable area(s) in [docs/design/initial-spec.md](docs/design/initia
 
 ## Review Checklist
 
-- [ ] Runtime code under `skewshift/` uses Python standard library dependencies only
+- [ ] Runtime code under `src/skewshift/` uses Python standard library dependencies only
 - [ ] No `orca.request_permissions(...)` calls added
 - [ ] `SkewShiftPipeline.execute(ctx)` never calls `orca.host.ui.*` or reads live GUI state
 - [ ] User-supplied strings in webviews (`page.html` / `get_config_ui()`) use `textContent` or HTML escaping (never `innerHTML`)

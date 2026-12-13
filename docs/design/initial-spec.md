@@ -36,20 +36,21 @@ All paths below are repository-relative (`Create` in the slices defined in Secti
 ```text
 SkewShift/
 ├── pyproject.toml                           # PEP 621 wheel metadata, dev deps, package-data
-├── skewshift/
-│   ├── __init__.py                          # @orca.plugin class SkewShiftPlugin(orca.base)
-│   ├── math_skew.py                         # Diagonal/angle/tangent math & 3D inverse shear
-│   ├── arc_engine.py                        # G17 G2/G3 -> G1 chord-error linearization
-│   ├── gcode_processor.py                   # Streaming G-code parser, state invariants & bounds
-│   ├── profile_store.py                     # Atomic JSON persistence in plugin.storage()
-│   ├── skew_pipeline.py                     # SlicingPipelineCapabilityBase + PluginConfig UI
-│   ├── calibration_page.py                  # PagesPluginCapabilityBase UI + message handlers
-│   ├── ui/
-│   │   └── page.html                        # Self-contained HTML/CSS/JS bundle for orca.pages
-│   └── assets/
-│       ├── calibration_xy_100mm.stl         # Pre-built 100 mm XY calibration frame
-│       ├── calibration_xz_100mm.stl         # Pre-built 100 mm XZ calibration frame
-│       └── calibration_yz_100mm.stl         # Pre-built 100 mm YZ calibration frame
+├── src/
+│   └── skewshift/
+│       ├── __init__.py                          # @orca.plugin class SkewShiftPlugin(orca.base)
+│       ├── math_skew.py                         # Diagonal/angle/tangent math & 3D inverse shear
+│       ├── arc_engine.py                        # G17 G2/G3 -> G1 chord-error linearization
+│       ├── gcode_processor.py                   # Streaming G-code parser, state invariants & bounds
+│       ├── profile_store.py                     # Atomic JSON persistence in plugin.storage()
+│       ├── skew_pipeline.py                     # SlicingPipelineCapabilityBase + PluginConfig UI
+│       ├── calibration_page.py                  # PagesPluginCapabilityBase UI + message handlers
+│       ├── ui/
+│       │   └── page.html                        # Self-contained HTML/CSS/JS bundle for orca.pages
+│       └── assets/
+│           ├── calibration_xy_100mm.stl         # Pre-built 100 mm XY calibration frame
+│           ├── calibration_xz_100mm.stl         # Pre-built 100 mm XZ calibration frame
+│           └── calibration_yz_100mm.stl         # Pre-built 100 mm YZ calibration frame
 └── tests/
     ├── fakes/
     │   └── orca_stub.py                     # Lightweight orca module stub for out-of-slicer pytest
@@ -73,7 +74,7 @@ SkewShift/
 | `SkewShiftPipeline` | `orca.slicing.SlicingPipelineCapabilityBase` | `"SkewShift Post-Processor"` | Slicing Worker (UI for Config) | Exposes per-preset profile dropdown via `PluginConfig`, intercepts `orca.slicing.Step.psGCodePostProcess`, and transforms `ctx.gcode_path` via atomic streaming rewrite. |
 
 **Registration, Preset Binding, & Thread Safety:**
-- **Package entrypoint:** `skewshift/__init__.py` defines `@orca.plugin` (no arguments) on `class SkewShiftPlugin(orca.base):` with a zero-argument constructor. Its `register_capabilities(self)` method calls `orca.register_capability(SkewShiftPage)` and `orca.register_capability(SkewShiftPipeline)`. Both capabilities return unique, semicolon-free strings from `get_name()` (`;` is reserved by OrcaSlicer's preset manifest format).
+- **Package entrypoint:** `src/skewshift/__init__.py` defines `@orca.plugin` (no arguments) on `class SkewShiftPlugin(orca.base):` with a zero-argument constructor. Its `register_capabilities(self)` method calls `orca.register_capability(SkewShiftPage)` and `orca.register_capability(SkewShiftPipeline)`. Both capabilities return unique, semicolon-free strings from `get_name()` (`;` is reserved by OrcaSlicer's preset manifest format).
 - **Preset binding (`post_process_plugin`):** OrcaSlicer's `PostProcessor` invokes a `SlicingPipelineCapabilityBase` capability at `psGCodePostProcess` only when it is selected in the active process preset's `post_process_plugin` setting. Selecting `"SkewShift Post-Processor"` records `"SkewShift;<cloud_uuid>;SkewShift Post-Processor"` (or `"SkewShift;;SkewShift Post-Processor"` for local installs) in the preset's `plugins` manifest; opening that preset on a machine without SkewShift triggers `Plater::refresh_missing_plugin_block`.
 - **Per-preset profile selection (`PluginConfig`):** `SkewShiftPipeline` implements `get_default_config()` (`{"profile": ""}`), `has_config_ui() -> True`, and `get_config_ui()`. When the user opens the plugin Config dialog on a preset, `get_config_ui()` reads current profile names from `profiles.json` and renders a self-contained HTML `<select>` dropdown (`Disabled` mapped to `""`, plus all saved profile names), persisted through `window.orca.saveConfig({"profile": "..."})`. Inside `execute(ctx)`, `json.loads(self.get_config())` retrieves the preset's active profile name (or global fallback). If a non-empty configured profile name is missing from `profiles.json`, `execute(ctx)` fails loudly with `orca.ExecutionResult.failure(orca.PluginResult.RecoverableError, ...)`.
 - **Worker-thread context:** At `orca.slicing.Step.psGCodePostProcess`, `ctx.print` and `ctx.object` are `None`. `ctx` provides `ctx.step`, `ctx.gcode_path`, `ctx.config_value(key)`, `ctx.cancelled()`, `ctx.output_name`, and `ctx.host`. `SkewShiftPipeline.execute(ctx)` reads `ctx.config_value("printable_area")` from the slice's resolved configuration and never queries live GUI state or `orca.host.ui.*` (which can deadlock the UI).
@@ -210,7 +211,7 @@ Named profiles and global settings are stored at `<orca.host.plugin.storage()>/p
 
 ### 4.2 UI and Python Bridge Protocol (`orca.pages`)
 
-`SkewShiftPage` serves `skewshift/ui/page.html` lazily when the user opens the `SkewShift` tab. Because `orca.pages` drops `post_message()` calls before the page builds and reloads HTML on refresh, Python holds the authoritative `profiles.json` state and the page initiates sync on load via `window.orca` (`orca.postMessage(obj)` / `orca.onMessage(cb)`). Diagonal/angle/tangent preview math runs in client JS for immediate feedback and is re-validated in Python (`math_skew.py`) on `save_profile`.
+`SkewShiftPage` serves `src/skewshift/ui/page.html` lazily when the user opens the `SkewShift` tab. Because `orca.pages` drops `post_message()` calls before the page builds and reloads HTML on refresh, Python holds the authoritative `profiles.json` state and the page initiates sync on load via `window.orca` (`orca.postMessage(obj)` / `orca.onMessage(cb)`). Diagonal/angle/tangent preview math runs in client JS for immediate feedback and is re-validated in Python (`math_skew.py`) on `save_profile`.
 
 | Direction | `type` | Payload Schema | Response / Side Effect |
 | --- | --- | --- | --- |
@@ -337,7 +338,7 @@ Machine start/end routines and filament-swap blocks operate in raw machine coord
 ### 8.1 Public Module Interfaces
 
 ```python
-# skewshift/math_skew.py
+# src/skewshift/math_skew.py
 @dataclass(frozen=True)
 class SkewFactors:
     s_xy: float = 0.0
@@ -349,7 +350,7 @@ def compute_skew_from_angle(angle_deg: float) -> float: ...
 def validate_skew_factors(factors: SkewFactors, max_deg: float = 5.0) -> None: ...  # raises ValueError
 def compensate_point(x: float, y: float, z: float, pivot_xy: tuple[float, float], factors: SkewFactors) -> tuple[float, float, float]: ...
 
-# skewshift/arc_engine.py
+# src/skewshift/arc_engine.py
 def linearize_arc(
     start_xyz: tuple[float, float, float],
     end_xyz: tuple[float, float, float],
@@ -361,7 +362,7 @@ def linearize_arc(
     min_segment_mm: float,
 ) -> list[tuple[float, float, float, float]]: ...  # returns [(x, y, z, cum_e_delta), ...]; raises ValueError
 
-# skewshift/gcode_processor.py
+# src/skewshift/gcode_processor.py
 @dataclass(frozen=True)
 class BedBounds:
     min_x: float
@@ -400,7 +401,7 @@ class GCodeProcessor:
     def __init__(self, config: ProcessorConfig) -> None: ...
     def process_stream(self, in_stream: TextIO, out_stream: TextIO, cancel_check: Callable[[], bool] | None = None) -> SliceStats: ...
 
-# skewshift/profile_store.py
+# src/skewshift/profile_store.py
 class ProfileStoreError(Exception): ...
 
 class ProfileStore:
@@ -412,7 +413,7 @@ class ProfileStore:
     def delete_profile(self, name: str) -> dict[str, Any]: ...
     def save_global_settings(self, settings: dict[str, Any]) -> dict[str, Any]: ...
 
-# skewshift/skew_pipeline.py
+# src/skewshift/skew_pipeline.py
 def parse_printable_area(raw_area: Any) -> BedBounds: ...  # raises ValueError
 
 class SkewShiftPipeline(orca.slicing.SlicingPipelineCapabilityBase):
@@ -422,14 +423,14 @@ class SkewShiftPipeline(orca.slicing.SlicingPipelineCapabilityBase):
     def get_config_ui(self) -> str: ...  # HTML dropdown from ProfileStore.list_profile_names()
     def execute(self, ctx: orca.slicing.SlicingPipelineContext) -> orca.ExecutionResult: ...
 
-# skewshift/calibration_page.py
+# src/skewshift/calibration_page.py
 class SkewShiftPage(orca.pages.PagesPluginCapabilityBase):
     def get_name(self) -> str: ...  # returns "SkewShift"
     def get_ui(self) -> str: ...  # loads ui/page.html via importlib.resources
     def on_message(self, data: dict[str, Any]) -> None: ...
     def export_calibration_stls(self) -> dict[str, str]: ...  # {"xy": str, "xz": str, "yz": str}
 
-# skewshift/__init__.py
+# src/skewshift/__init__.py
 @orca.plugin
 class SkewShiftPlugin(orca.base):
     def register_capabilities(self) -> None: ...
@@ -438,7 +439,7 @@ class SkewShiftPlugin(orca.base):
 ### 8.2 Phased Delivery Slices & Empirical Verification
 
 1. **Slice 1 — Core Math & G-code Engine:**
-   - **Files (`Create`):** `pyproject.toml` (initial `version = "0.0.1"`), `skewshift/math_skew.py`, `skewshift/arc_engine.py`, `skewshift/gcode_processor.py`, `tests/test_math_skew.py`, `tests/test_arc_engine.py`, `tests/test_gcode_processor.py`, `tests/fixtures/bambu_x1c.gcode`, `tests/fixtures/klipper.gcode`, `tests/fixtures/marlin.gcode`.
+   - **Files (`Create`):** `pyproject.toml` (initial `version = "0.0.1"`), `src/skewshift/math_skew.py`, `src/skewshift/arc_engine.py`, `src/skewshift/gcode_processor.py`, `tests/test_math_skew.py`, `tests/test_arc_engine.py`, `tests/test_gcode_processor.py`, `tests/fixtures/bambu_x1c.gcode`, `tests/fixtures/klipper.gcode`, `tests/fixtures/marlin.gcode`.
    - **Automated + Property-Based Verification (`pytest`):**
      - Diagonal math against Klipper reference cases (within `1e-6`), omitted-`AD`, `angle`/`tangent` modes, `XZ`/`YZ` axis signs, and rejection of `AB^2 <= 0`, `|cos(alpha)| >= 1`, and `> 5.0°`.
      - Seeded randomized invariant tests (`random.Random(seed)`): 3D round-trip `|printer_kinematics(compensate_point(p)) - p| <= 1e-9 mm` across random points and skew triples; `G17` arc chord deviation `<= epsilon` when `R >= L_min` and cumulative `E` conservation `<= 1e-5 mm` across random `I`/`J`, `R`-format CW/CCW, helical `Z`, and full-circle `±2π` arcs; random modal/region sequences (`G90`/`G91`, `M82`/`M83`, `G28`, `M620`–`M621`, `; CP TOOLCHANGE START/END`, `; CHANGE_LAYER`).
@@ -446,14 +447,14 @@ class SkewShiftPlugin(orca.base):
    - **Empirical Verification:** Run `GCodeProcessor` via CLI against real OrcaSlicer-exported Bambu X1C, Klipper, and Marlin `.gcode` fixtures plus a 50–100 MB multi-color G-code benchmark, measuring constant $O(1)$ peak RSS and wall-clock throughput.
 
 2. **Slice 2 — Plugin Entrypoint, Profile Store, & Slicing Pipeline:**
-   - **Files (`Create`):** `skewshift/__init__.py`, `skewshift/profile_store.py`, `skewshift/skew_pipeline.py`, `tests/fakes/orca_stub.py`, `tests/test_profile_store.py`, `tests/test_skew_pipeline.py`.
+   - **Files (`Create`):** `src/skewshift/__init__.py`, `src/skewshift/profile_store.py`, `src/skewshift/skew_pipeline.py`, `tests/fakes/orca_stub.py`, `tests/test_profile_store.py`, `tests/test_skew_pipeline.py`.
    - **Automated Verification (`pytest` with `tests/fakes/orca_stub.py`):**
      - `ProfileStore` atomic save/load, missing-file defaults, and corrupt JSON / unsupported `schema_version` preservation.
      - `SkewShiftPipeline` contract (`orca.base`, `get_name()`, `get_config_ui()` profile dropdown, `ctx.config_value("printable_area")` corner & center-origin bounds, `.bgcode` `RecoverableError`, line-1 `; SKEWSHIFT_APPLIED` idempotency on >4 KB files, missing configured profile error, firmware double-skew rejection + `SET_SKEW CLEAR=1` / coexistence opt-in, cancellation cleanup of `.skew.tmp`).
    - **Empirical Verification:** Build `skewshift-<version>-py3-none-any.whl`, side-load into OrcaSlicer Nightly, seed a test profile in `profiles.json`, select `"SkewShift Post-Processor"` in a process preset's `post_process_plugin` and pick the profile in its Config dialog, slice a test cylinder with Arc Fitting enabled, and verify on the exported `.gcode`: (a) `; SKEWSHIFT_APPLIED` is line 1, (b) zero `G2`/`G3` moves remain inside `BODY`, (c) preamble/epilogue/AMS lines match an unskewed baseline byte-for-byte, (d) re-running skips without modifying the file, and (e) slicing with `.bgcode` enabled surfaces the `RecoverableError` dialog.
 
 3. **Slice 3 — Calibration Page UI & Bundled Static Calibration STLs:**
-   - **Files (`Create` / `Modify`):** `Create` `skewshift/calibration_page.py`, `skewshift/ui/page.html`, `skewshift/assets/calibration_xy_100mm.stl`, `skewshift/assets/calibration_xz_100mm.stl`, `skewshift/assets/calibration_yz_100mm.stl`, `tests/test_calibration_page.py`; `Modify` `skewshift/__init__.py` to register `SkewShiftPage`.
+   - **Files (`Create` / `Modify`):** `Create` `src/skewshift/calibration_page.py`, `src/skewshift/ui/page.html`, `src/skewshift/assets/calibration_xy_100mm.stl`, `src/skewshift/assets/calibration_xz_100mm.stl`, `src/skewshift/assets/calibration_yz_100mm.stl`, `tests/test_calibration_page.py`; `Modify` `src/skewshift/__init__.py` to register `SkewShiftPage`.
    - **Automated Verification (`pytest` with `orca_stub.py`):**
      - `SkewShiftPage.get_ui()` loads `ui/page.html` via `importlib.resources` and uses `--orca-*` theme variables; `ready` -> `state_sync`, `save_profile`, `delete_profile`, `save_global_settings`, and `export_calibration_stls` handlers; HTML/XSS escaping for profile names containing `<script>` / quotes; binary STL asset validation (valid 80-byte header + exact `84 + 50 * tri_count` byte length).
    - **Empirical Verification:** Build and load the `.whl` in OrcaSlicer Nightly, open the `SkewShift` tab, verify light/dark theme rendering, create/rename/delete a profile and confirm persistence across slicer restart, confirm the new profile appears in `post_process_plugin`'s Config dropdown, and import/slice the materialized `xy`/`xz`/`yz` `.stl` calibration frames in OrcaSlicer to verify manifold geometry and 100 mm nominal dimensions.
