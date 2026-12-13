@@ -28,11 +28,11 @@ pytest
 
 ## Design and Implementation Rules
 
-- **Zero runtime dependencies:** Production code under `skewshift/` must use only the Python standard library so the plugin packages as a pure-Python `py3-none-any.whl`. Keep `pytest` in `[project.optional-dependencies]`.
+- **Zero runtime dependencies:** Production code under `src/skewshift/` must use only the Python standard library so the plugin packages as a pure-Python `py3-none-any.whl`. Keep `pytest` in `[project.optional-dependencies]`.
 - **Follow the spec:** Check [docs/design/initial-spec.md](docs/design/initial-spec.md) before changing math formulas, state-machine region boundaries, or `profiles.json` schemas.
 - **Keep worker execution UI-free:** `SkewShiftPipeline.execute(ctx)` runs on OrcaSlicer's slicing worker thread and must never call `orca.host.ui.*` or read live GUI preset state. Read slice configuration from `ctx.config_value(...)`.
 - **No unsolicited audit prompts:** Keep all persistent state inside `orca.host.plugin.storage()` and operate only on `ctx.gcode_path` during `psGCodePostProcess`. Do not add `orca.request_permissions(...)` calls.
-- **No webview `innerHTML` on untrusted strings:** Escape or assign via `textContent` when rendering profile names or error strings in `skewshift/ui/page.html` and `get_config_ui()`.
+- **No webview `innerHTML` on untrusted strings:** Escape or assign via `textContent` when rendering profile names or error strings in `src/skewshift/ui/page.html` and `get_config_ui()`.
 
 ## Verification Expectations
 

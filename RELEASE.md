@@ -26,7 +26,7 @@ Step-by-step checklist for building, tagging, and publishing SkewShift releases 
 
 - [ ] Remove stale build artifacts and build the pure-Python wheel:
   ```bash
-  rm -rf dist/ build/ *.egg-info
+  rm -rf dist/ build/ *.egg-info src/*.egg-info
   python -m build --wheel
   ```
 - [ ] Verify the built filename carries the universal `py3-none-any` suffix (`dist/skewshift-X.Y.Z-py3-none-any.whl`).

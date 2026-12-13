@@ -1,0 +1,286 @@
+"""Unit, fixture, and randomized state-machine tests for skewshift.gcode_processor."""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+import random
+import re
+
+import pytest
+
+from skewshift.gcode_processor import (
+    BedBounds,
+    GCodeProcessingError,
+    GCodeProcessor,
+    ProcessingCancelledError,
+    ProcessorConfig,
+)
+from skewshift.math_skew import SkewFactors, compensate_point
+
+FIXTURES_DIR = Path(__file__).parent / "fixtures"
+_PARAM_RE = re.compile(r"([XYZE])\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))", re.IGNORECASE)
+
+
+def _run(
+    gcode: str,
+    *,
+    s_xy: float = 0.01,
+    s_xz: float = 0.0,
+    s_yz: float = 0.0,
+    bounds: BedBounds = BedBounds(0.0, 256.0, 0.0, 256.0),
+    policy: str = "error",
+    allow_fw: bool = False,
+    cancel_check=None,
+) -> tuple[str, object]:
+    cfg = ProcessorConfig(
+        profile_name="test-printer",
+        factors=SkewFactors(s_xy=s_xy, s_xz=s_xz, s_yz=s_yz),
+        bed_bounds=bounds,
+        out_of_bounds_policy=policy,  # type: ignore[arg-type]
+        allow_firmware_skew_coexistence=allow_fw,
+    )
+    out = io.StringIO()
+    stats = GCodeProcessor(cfg).process_stream(io.StringIO(gcode), out, cancel_check=cancel_check)
+    return out.getvalue(), stats
+
+
+@pytest.mark.parametrize(
+    ("fixture_name", "bounds"),
+    [
+        ("bambu_x1c.gcode", BedBounds(0.0, 256.0, 0.0, 256.0)),
+        ("klipper.gcode", BedBounds(0.0, 250.0, 0.0, 250.0)),
+        ("marlin.gcode", BedBounds(0.0, 220.0, 0.0, 220.0)),
+    ],
+)
+def test_real_fixtures_isolation_marker_and_arc_removal(
+    fixture_name: str, bounds: BedBounds
+) -> None:
+    raw = (FIXTURES_DIR / fixture_name).read_text(encoding="utf-8")
+    out_txt, stats = _run(raw, s_xy=0.005, s_xz=0.002, s_yz=-0.001, bounds=bounds)
+    out_lines = out_txt.splitlines()
+
+    assert out_lines[0].startswith('; SKEWSHIFT_APPLIED profile="test-printer"')
+    assert len(out_lines[0]) < 4096
+    assert stats.arcs_linearized >= 1
+    assert stats.lines_skewed > 0
+
+    # Zero G2/G3 moves should remain in output (all fixture arcs are inside BODY).
+    for line in out_lines:
+        code = line.split(";", 1)[0].strip().upper()
+        assert not code.startswith(("G2 ", "G3 "))
+
+    if fixture_name == "bambu_x1c.gcode":
+        # AMS cutter & poop chute lines remain byte-identical
+        assert "G1 X0 Y256 F12000 ; cutter" in out_lines
+        assert "G1 X70 Y250 E10 F800" in out_lines
+        # ; SKEW_DISABLE line stays verbatim
+        assert "G1 X130 Y130 E0.5" in out_lines
+        # ; CHANGE_LAYER Z-only move with non-zero s_xz/s_yz must synthesize X/Y (stays active!)
+        z04_lines = [l for l in out_lines if "Z0.4" in l]
+        assert any("X" in l and "Y" in l for l in z04_lines)
+        # Epilogue stays byte-identical
+        assert "G1 X0 Y250 F12000" in out_lines
+
+
+def test_z_only_synthesis_in_g90_and_g91() -> None:
+    gcode = "\n".join(
+        [
+            "; LAYER_CHANGE",
+            "G90",
+            "M83",
+            "G1 X100 Y100 Z0.2 F6000",
+            "G1 Z10.2 F1200",
+            "G91",
+            "G1 Z10.0 F1200",
+            "; END_GCODE",
+        ]
+    ) + "\n"
+    out_txt, _ = _run(gcode, s_xy=0.0, s_xz=0.01, s_yz=-0.02)
+    lines = out_txt.splitlines()
+    # G1 Z10.2 -> X shifted by -10.2*0.01 = -0.102 (99.8980), Y shifted by -10.2*(-0.02)=+0.204 (100.2040)
+    z10_line = next(l for l in lines if "Z10.2" in l)
+    assert "X99.8980" in z10_line and "Y100.2040" in z10_line
+    # Next G91 G1 Z10.0 -> relative delta dx' = -0.1000, dy' = +0.2000
+    rel_line = next(l for l in lines if "Z10 " in l or l.startswith("G1 X-0.1000 Y0.2000 Z10"))
+    assert "X-0.1000" in rel_line and "Y0.2000" in rel_line
+
+
+def test_e_conservation_across_m83_and_m82_arcs() -> None:
+    # M83 relative E sum
+    gcode_m83 = "\n".join(
+        [
+            "; LAYER_CHANGE",
+            "G90",
+            "M83",
+            "G1 X100 Y100 Z0.2",
+            "G2 X150 Y100 I25 J0 E3.14159",
+            "; END_GCODE",
+        ]
+    ) + "\n"
+    out_m83, stats_m83 = _run(gcode_m83, s_xy=0.004)
+    assert stats_m83.arcs_linearized == 1
+    e_vals = [
+        float(m.group(2))
+        for line in out_m83.splitlines()
+        if line.startswith("G1 ") and "X100.0000 Y100.0000" not in line
+        for m in _PARAM_RE.finditer(line)
+        if m.group(1) == "E"
+    ]
+    assert sum(e_vals) == pytest.approx(3.14159, abs=1e-5)
+
+    # M82 absolute E ends at exact target E
+    gcode_m82 = "\n".join(
+        [
+            "; LAYER_CHANGE",
+            "G90",
+            "M82",
+            "G92 E10.0",
+            "G1 X100 Y100 Z0.2",
+            "G3 X150 Y100 I25 J0 E13.14159",
+            "; END_GCODE",
+        ]
+    ) + "\n"
+    out_m82, _ = _run(gcode_m82, s_xy=0.004)
+    arc_lines = [l for l in out_m82.splitlines() if l.startswith("G1 ") and "E" in l]
+    last_e = [float(m.group(2)) for m in _PARAM_RE.finditer(arc_lines[-1]) if m.group(1) == "E"][-1]
+    assert last_e == pytest.approx(13.14159, abs=1e-5)
+
+
+def test_lexical_edge_cases_and_g28_reset() -> None:
+    gcode = "\n".join(
+        [
+            "N10 G28 X Y*12",
+            "; LAYER_CHANGE",
+            "N20 g1x100y100z0.2 (inline paren) ; trailing note",
+            "N30 G28",
+            "N40 G91",
+            "N50 G1 X10 Y10",
+            "; END_GCODE",
+        ]
+    ) + "\n"
+    out_txt, _ = _run(gcode, s_xy=0.01)
+    lines = out_txt.splitlines()
+    # After N20 (z=0.2, x=100, y=100, pivot=128): x' = 100 - (100-128)*0.01 = 100.28
+    assert any("X100.2800 Y100.0000" in l and "; trailing note" in l for l in lines)
+    # After N30 G28, cursor is uninitialized so N50 G1 X10 Y10 emits verbatim
+    assert "N50 G1 X10 Y10" in lines
+
+
+def test_error_guardrails() -> None:
+    with pytest.raises(GCodeProcessingError, match="G20"):
+        _run("G20\n; LAYER_CHANGE\nG1 X1 Y1\n")
+
+    with pytest.raises(GCodeProcessingError, match="G18"):
+        _run("G18\n; LAYER_CHANGE\nG1 X10 Y10\nG2 X20 Z10 I5 K0\n")
+
+    with pytest.raises(GCodeProcessingError, match="G90.1"):
+        _run("G90.1\n; LAYER_CHANGE\nG1 X10 Y10\n")
+
+    with pytest.raises(GCodeProcessingError, match="G92 X/Y"):
+        _run("; LAYER_CHANGE\nG1 X100 Y100\nG92 X0 Y0\n")
+
+    with pytest.raises(GCodeProcessingError, match="Never entered printable BODY"):
+        _run("G28\nG1 X10 Y10\n")
+
+    # Bed boundary error vs log
+    oob_gcode = "; LAYER_CHANGE\nG1 X255 Y255 Z0.2\n"
+    with pytest.raises(GCodeProcessingError, match="bed bounds"):
+        _run(oob_gcode, s_xy=-0.05)  # 255 - (255-128)*(-0.05) = 261.35 > 256
+    out_log, stats_log = _run(oob_gcode, s_xy=-0.05, policy="log")
+    assert stats_log.out_of_bounds is True
+    assert "X261.3500" in out_log
+
+    # Center-origin delta bed [-125, 125] passes negative coordinates cleanly
+    delta_out, delta_stats = _run(
+        "; LAYER_CHANGE\nG1 X-50 Y-50 Z0.2\n",
+        s_xy=0.01,
+        bounds=BedBounds(-125.0, 125.0, -125.0, 125.0),
+    )
+    assert delta_stats.out_of_bounds is False
+    assert "X-49.5000 Y-50.0000" in delta_out
+
+    # Firmware skew detection vs comment/CLEAR=1/coexistence
+    with pytest.raises(GCodeProcessingError, match="SET_SKEW"):
+        _run("SET_SKEW XY=141.5,141.3,100\n; LAYER_CHANGE\nG1 X100 Y100\n")
+    with pytest.raises(GCodeProcessingError, match="M852"):
+        _run("M852 I0.002\n; LAYER_CHANGE\nG1 X100 Y100\n")
+    # Commented M852 and SET_SKEW CLEAR=1 must pass
+    _, fw_clear_stats = _run("; M852 I0.002\nSET_SKEW CLEAR=1\n; LAYER_CHANGE\nG1 X100 Y100\n")
+    assert fw_clear_stats.firmware_skew_detected is None
+    # Coexistence opt-in passes
+    _, fw_opt_stats = _run(
+        "SKEW_PROFILE LOAD=default\n; LAYER_CHANGE\nG1 X100 Y100\n",
+        allow_fw=True,
+    )
+    assert fw_opt_stats.firmware_skew_detected == "SKEW_PROFILE"
+
+
+def test_cancellation_aborts_pass() -> None:
+    lines = ["; LAYER_CHANGE\n", "G1 X100 Y100 Z0.2\n"] + ["G1 X110 Y110\n"] * 50_005
+    with pytest.raises(ProcessingCancelledError):
+        _run("".join(lines), cancel_check=lambda: True)
+
+
+def test_seeded_randomized_modal_and_region_sequence() -> None:
+    rng = random.Random(20261213)
+    factors = SkewFactors(s_xy=0.008, s_xz=-0.003, s_yz=0.004)
+    bounds = BedBounds(0.0, 256.0, 0.0, 256.0)
+    lines = ["G28", "G1 X10 Y10 F6000", "; EXECUTABLE_BLOCK_START", "; LAYER_CHANGE", "G90", "M83"]
+    abs_xyz = True
+    paused = False
+    x, y, z = 10.0, 10.0, 0.2
+    lines.append("G1 X10 Y10 Z0.2")
+
+    for step in range(300):
+        roll = rng.random()
+        if roll < 0.05:
+            abs_xyz = not abs_xyz
+            lines.append("G90" if abs_xyz else "G91")
+        elif roll < 0.10:
+            lines.append("; CP TOOLCHANGE START")
+            if not abs_xyz:
+                lines.append("G90")
+            lines.append("G1 X0 Y256 F12000")
+            if not abs_xyz:
+                lines.append("G91")
+            lines.append("; CP TOOLCHANGE END")
+            x, y = 0.0, 256.0
+        elif roll < 0.14:
+            lines.append("M620 S0A")
+            if not abs_xyz:
+                lines.append("G90")
+            lines.append("G1 X5 Y255 F12000")
+            if not abs_xyz:
+                lines.append("G91")
+            lines.append("M621 S0A")
+            x, y = 5.0, 255.0
+        else:
+            nx = rng.uniform(40.0, 200.0)
+            ny = rng.uniform(40.0, 200.0)
+            nz = z + (0.2 if step % 25 == 0 else 0.0)
+            if abs_xyz:
+                rx, ry, rz = round(nx, 3), round(ny, 3), round(nz, 3)
+                lines.append(f"G1 X{rx:.3f} Y{ry:.3f} Z{rz:.3f} E0.1")
+                x, y, z = rx, ry, rz
+            else:
+                dx, dy, dz = round(nx - x, 3), round(ny - y, 3), round(nz - z, 3)
+                lines.append(f"G1 X{dx:.3f} Y{dy:.3f} Z{dz:.3f} E0.1")
+                x, y, z = x + dx, y + dy, z + dz
+
+    lines.append("; EXECUTABLE_BLOCK_END")
+    lines.append("G1 X0 Y250 F12000")
+
+    out_txt, stats = _run("\n".join(lines) + "\n", s_xy=factors.s_xy, s_xz=factors.s_xz, s_yz=factors.s_yz, bounds=bounds)
+    assert stats.out_of_bounds is False
+    out_lines = out_txt.splitlines()
+    # Hard-stop lines inside toolchanges/epilogue must remain verbatim
+    assert "G1 X0 Y256 F12000" in out_lines
+    assert "G1 X5 Y255 F12000" in out_lines
+    assert "G1 X0 Y250 F12000" in out_lines
+    # Final point check in G90 if last move was G90
+    if abs_xyz:
+        exp_x, exp_y, _ = compensate_point(x, y, z, bounds.center_xy, factors)
+        last_body_g1 = [l for l in out_lines if l.startswith("G1 ")][-2]
+        assert f"X{exp_x:.4f}" in last_body_g1
+        assert f"Y{exp_y:.4f}" in last_body_g1

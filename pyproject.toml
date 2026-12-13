@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "skewshift"
+version = "0.0.1"
+description = "OrcaSlicer plugin for XY/XZ/YZ axis skew calibration and arc-safe G-code compensation."
+readme = "README.md"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
+authors = [
+  { name = "Garrick Cheung" },
+]
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.urls]
+Homepage = "https://github.com/GCheung55/SkewShift"
+Repository = "https://github.com/GCheung55/SkewShift"
+Issues = "https://github.com/GCheung55/SkewShift/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["skewshift*"]
+
+[tool.setuptools.package-data]
+skewshift = ["ui/*.html", "assets/*.stl"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
