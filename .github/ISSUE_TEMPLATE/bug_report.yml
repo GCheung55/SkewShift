@@ -1,0 +1,100 @@
+name: Bug Report
+description: Report a bug in SkewShift calibration, G-code post-processing, or OrcaSlicer integration.
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues before filing a new report.
+        Do **not** report security vulnerabilities here; use [GitHub Security Advisories](https://github.com/GCheung55/SkewShift/security/advisories/new) instead.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the observed behavior vs. what you expected.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: List the steps needed to trigger the issue.
+      placeholder: |
+        1. Create a skew profile with ...
+        2. Select SkewShift Post-Processor in ...
+        3. Slice model ...
+    validations:
+      required: true
+
+  - type: input
+    id: orcaslicer_version
+    attributes:
+      label: OrcaSlicer build / version
+      description: OrcaSlicer Nightly tag, commit, or build date.
+      placeholder: "e.g. Nightly 2026-12-10"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+
+  - type: dropdown
+    id: firmware
+    attributes:
+      label: Printer Firmware
+      options:
+        - Marlin
+        - Klipper
+        - Bambu Lab
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: skewshift_version
+    attributes:
+      label: SkewShift version
+      placeholder: "0.0.1"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: slice_flags
+    attributes:
+      label: Relevant slicing and printer settings
+      options:
+        - label: Arc Fitting (G2/G3) enabled
+        - label: Binary G-code (.bgcode) enabled
+        - label: Firmware skew compensation (SET_SKEW / SKEW_PROFILE / M852) active
+
+  - type: textarea
+    id: profile_config
+    attributes:
+      label: Profile and global settings excerpt
+      description: Paste the relevant section of `profiles.json` and `PluginConfig` (remove any sensitive paths if needed).
+      render: json
+
+  - type: textarea
+    id: python_log
+    attributes:
+      label: OrcaSlicer Python log excerpt
+      description: Paste any relevant lines or tracebacks from `data_dir()/log/python_*.log`.
+      render: text
+
+  - type: textarea
+    id: gcode_snippet
+    attributes:
+      label: Minimal G-code snippet
+      description: Paste the minimal G-code lines around the failure or unexpected coordinates.
+      render: text

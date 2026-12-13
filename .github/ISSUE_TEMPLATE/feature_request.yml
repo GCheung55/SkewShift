@@ -1,0 +1,37 @@
+name: Feature Request
+description: Propose a new capability or improvement for SkewShift.
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Review [docs/design/initial-spec.md](https://github.com/GCheung55/SkewShift/blob/main/docs/design/initial-spec.md) (including Non-Goals and Future Work) before submitting a request.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: Describe the user problem or slicing workflow this change addresses.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe what SkewShift should do and how users configure or trigger it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: List any workarounds or alternative designs you considered.
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Include firmware constraints, OrcaSlicer API details, or sample G-code if applicable.

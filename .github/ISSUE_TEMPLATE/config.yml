@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Technical Design Specification
+    url: https://github.com/GCheung55/SkewShift/blob/main/docs/design/initial-spec.md
+    about: Read the SkewShift architecture, mathematical model, and phased implementation plan.
+  - name: OrcaSlicer Plugin System Documentation
+    url: https://www.orcaslicer.com/wiki/developer_reference/plugin_development/plugin_system.html
+    about: Reference documentation for OrcaSlicer's embedded Python plugin API.
+  - name: Report a Security Vulnerability
+    url: https://github.com/GCheung55/SkewShift/security/advisories/new
+    about: Submit security issues privately instead of opening a public issue.
