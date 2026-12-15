@@ -3,6 +3,7 @@
 In-slicer XY, XZ, and YZ axis skew calibration and arc-safe G-code compensation for OrcaSlicer.
 
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
+[![codecov](https://codecov.io/gh/GCheung55/SkewShift/graph/badge.svg)](https://codecov.io/gh/GCheung55/SkewShift)
 
 ## About
 

@@ -90,9 +90,17 @@ jobs:
         if: steps.pkg.outputs.has_pyproject == 'true'
         run: python -m pip install --upgrade pip build && pip install -e ".[dev]"
 
-      - name: Run pytest
+      - name: Run pytest with coverage
         if: steps.pkg.outputs.has_pyproject == 'true'
-        run: pytest
+        run: pytest --cov=skewshift --cov-report=term-missing --cov-report=xml:coverage.xml
+
+      - name: Upload coverage to Codecov
+        if: steps.pkg.outputs.has_pyproject == 'true'
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./coverage.xml
+          fail_ci_if_error: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
 
       - name: Build pure-Python wheel
         if: steps.pkg.outputs.has_pyproject == 'true'
