@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "skewshift"
+name = "SkewShift"
 version = "0.0.1"
 description = "OrcaSlicer plugin for XY/XZ/YZ axis skew calibration and arc-safe G-code compensation."
 readme = "README.md"

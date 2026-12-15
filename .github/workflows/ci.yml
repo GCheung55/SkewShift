@@ -129,7 +129,7 @@ jobs:
               assert "Tag: py3-none-any" in wheel_txt, f"Unexpected WHEEL tags:\n{wheel_txt}"
 
               meta_txt = zf.read(f"{di}/METADATA").decode("utf-8")
-              assert "Name: skewshift" in meta_txt, "Missing Name: skewshift in METADATA"
+              assert "Name: SkewShift" in meta_txt, "Missing Name: SkewShift in METADATA"
               assert "Version: " in meta_txt, "Missing Version in METADATA"
               for line in meta_txt.splitlines():
                   if line.startswith("Requires-Dist:") and "; extra ==" not in line:
