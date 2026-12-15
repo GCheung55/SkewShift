@@ -14,6 +14,7 @@ from skewshift.arc_engine import linearize_arc
 from skewshift.math_skew import SkewFactors, compensate_point, validate_skew_factors
 
 _TOKEN_RE = re.compile(r"([A-Za-z])\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))")
+_GM_OPCODE_RE = re.compile(r"^([GM])0*(\d+)", re.IGNORECASE)
 _PAREN_COMMENT_RE = re.compile(r"\([^)]*\)")
 _LEADING_N_RE = re.compile(r"^\s*N\d+\s*", re.IGNORECASE)
 _CHECKSUM_RE = re.compile(r"\*\d+\s*$")
@@ -99,10 +100,14 @@ class _State:
     emitted_x: float | None = None
     emitted_y: float | None = None
     emitted_z: float | None = None
+    emitted_was_skewed: bool = False
     region: Literal["PREAMBLE", "BODY", "EPILOGUE"] = "PREAMBLE"
     saw_exec_block_start: bool = False
     in_toolchange: bool = False
     toolchange_mode: Literal["none", "cp", "m620"] = "none"
+    in_custom_block: bool = False
+    in_flush_block: bool = False
+    in_nozzle_change: bool = False
     manual_disable: bool = False
     in_metadata_block: bool = False
     body_entered: bool = False
@@ -121,6 +126,9 @@ class _State:
         return (
             self.region == "BODY"
             and not self.in_toolchange
+            and not self.in_custom_block
+            and not self.in_flush_block
+            and not self.in_nozzle_change
             and not self.manual_disable
         )
 
@@ -213,60 +221,105 @@ class GCodeProcessor:
         if not self.config.bed_bounds.contains(x_phys, y_phys):
             st.out_of_bounds = True
 
+    @staticmethod
+    def _extract_role_name(tag_upper: str) -> str | None:
+        if tag_upper.startswith("TYPE:"):
+            return tag_upper[5:].strip()
+        if tag_upper.startswith("FEATURE:"):
+            return tag_upper[8:].strip()
+        return None
+
     def _handle_comment_markers(self, st: _State, comment_part: str) -> None:
         marker = comment_part.strip()
-        if not marker:
+        if not marker.startswith(";"):
             return
-        upper = marker.upper()
+        tag = marker[1:].strip()
+        if not tag:
+            return
+        upper = tag.upper()
 
-        if upper.startswith("; HEADER_BLOCK_START") or upper.startswith("; CONFIG_BLOCK_START"):
+        if (
+            upper.startswith("HEADER_BLOCK_START")
+            or upper.startswith("CONFIG_BLOCK_START")
+            or upper.startswith("THUMBNAIL_BLOCK_START")
+        ):
             st.in_metadata_block = True
             return
-        if upper.startswith("; HEADER_BLOCK_END") or upper.startswith("; CONFIG_BLOCK_END"):
+        if (
+            upper.startswith("HEADER_BLOCK_END")
+            or upper.startswith("CONFIG_BLOCK_END")
+            or upper.startswith("THUMBNAIL_BLOCK_END")
+        ):
             st.in_metadata_block = False
             return
         if st.in_metadata_block:
             return
 
-        if upper.startswith("; SKEW_DISABLE"):
+        if upper.startswith("SKEW_DISABLE"):
             st.manual_disable = True
             return
-        if upper.startswith("; SKEW_ENABLE"):
+        if upper.startswith("SKEW_ENABLE"):
             st.manual_disable = False
             return
 
+        role_name = self._extract_role_name(upper)
+
         if st.region == "PREAMBLE":
-            if upper.startswith("; EXECUTABLE_BLOCK_START"):
+            if upper.startswith("EXECUTABLE_BLOCK_START"):
                 st.saw_exec_block_start = True
                 return
-            if upper.startswith("; LAYER_CHANGE"):
+            if upper.startswith("LAYER_CHANGE") or upper.startswith("CHANGE_LAYER"):
                 st.region = "BODY"
                 st.body_entered = True
+                st.in_custom_block = False
                 return
-            if upper.startswith(";TYPE:"):
-                type_name = marker[6:].strip().upper()
-                if type_name and type_name != "CUSTOM":
-                    st.region = "BODY"
-                    st.body_entered = True
+            if role_name and role_name != "CUSTOM":
+                st.region = "BODY"
+                st.body_entered = True
+                st.in_custom_block = False
                 return
 
         if st.region == "BODY":
             if (
-                upper.startswith("; EXECUTABLE_BLOCK_END")
-                or upper.startswith("; MACHINE_END_GCODE")
-                or upper.startswith("; END_GCODE")
+                upper.startswith("EXECUTABLE_BLOCK_END")
+                or upper.startswith("MACHINE_END_GCODE")
+                or upper.startswith("END_GCODE")
             ):
                 st.region = "EPILOGUE"
                 st.in_toolchange = False
                 st.toolchange_mode = "none"
+                st.in_custom_block = False
+                st.in_flush_block = False
+                st.in_nozzle_change = False
                 return
-            if upper.startswith("; CP TOOLCHANGE START"):
+            if upper.startswith("CP TOOLCHANGE START"):
                 st.in_toolchange = True
                 st.toolchange_mode = "cp"
                 return
-            if upper.startswith("; CP TOOLCHANGE END") and st.toolchange_mode == "cp":
+            if upper.startswith("CP TOOLCHANGE END") and st.toolchange_mode == "cp":
                 st.in_toolchange = False
                 st.toolchange_mode = "none"
+                return
+            if upper.startswith("FLUSH_START") or upper.startswith("VFLUSH_START"):
+                st.in_flush_block = True
+                return
+            if upper.startswith("FLUSH_END") or upper.startswith("VFLUSH_END"):
+                st.in_flush_block = False
+                return
+            if upper.startswith("NOZZLE_CHANGE_START"):
+                st.in_nozzle_change = True
+                return
+            if upper.startswith("NOZZLE_CHANGE_END"):
+                st.in_nozzle_change = False
+                return
+            if upper.startswith("LAYER_CHANGE") or upper.startswith("CHANGE_LAYER"):
+                st.in_custom_block = False
+                return
+            if role_name is not None:
+                if role_name == "CUSTOM":
+                    st.in_custom_block = True
+                elif role_name:
+                    st.in_custom_block = False
                 return
 
     def _emit_line(self, out_stream: TextIO, text: str, comment_part: str, eol: str) -> None:
@@ -305,6 +358,8 @@ class GCodeProcessor:
             st.emitted_x = st.x
             st.emitted_y = st.y
             st.emitted_z = st.z
+            if has_x or has_y or not st.is_skew_active():
+                st.emitted_was_skewed = False
             return
 
         z_eff = st.z if st.z is not None else 0.0
@@ -314,7 +369,13 @@ class GCodeProcessor:
 
         if st.abs_xyz:
             need_xy = has_x or has_y
-            if not need_xy and has_z and st.emitted_x is not None and st.emitted_y is not None:
+            if (
+                not need_xy
+                and has_z
+                and st.emitted_was_skewed
+                and st.emitted_x is not None
+                and st.emitted_y is not None
+            ):
                 if (
                     abs(x_target - st.emitted_x) > _SYNTH_EPS
                     or abs(y_target - st.emitted_y) > _SYNTH_EPS
@@ -342,6 +403,7 @@ class GCodeProcessor:
             st.emitted_x = x_emit
             st.emitted_y = y_emit
             st.emitted_z = st.z
+            st.emitted_was_skewed = True
             st.lines_skewed += 1
             self._record_emitted_xy(st, x_emit, y_emit)
             return
@@ -350,12 +412,15 @@ class GCodeProcessor:
         if st.emitted_x is None or st.emitted_y is None:
             out_stream.write(raw_line)
             st.emitted_z = st.z
+            st.emitted_was_skewed = False
             return
 
         dx_target = x_target - st.emitted_x
         dy_target = y_target - st.emitted_y
         need_xy = has_x or has_y or (
-            has_z and (abs(dx_target) > _SYNTH_EPS or abs(dy_target) > _SYNTH_EPS)
+            has_z
+            and st.emitted_was_skewed
+            and (abs(dx_target) > _SYNTH_EPS or abs(dy_target) > _SYNTH_EPS)
         )
         if not need_xy:
             out_stream.write(raw_line)
@@ -378,6 +443,7 @@ class GCodeProcessor:
         st.emitted_x += dx_emit
         st.emitted_y += dy_emit
         st.emitted_z = st.z
+        st.emitted_was_skewed = True
         st.lines_skewed += 1
         self._record_emitted_xy(st, st.emitted_x, st.emitted_y)
 
@@ -416,6 +482,7 @@ class GCodeProcessor:
             st.emitted_x = st.x
             st.emitted_y = st.y
             st.emitted_z = st.z
+            st.emitted_was_skewed = False
             out_stream.write(raw_line)
             return
 
@@ -437,6 +504,7 @@ class GCodeProcessor:
             if has_e:
                 st.e = params["E"] if st.abs_e else st.e + params["E"]
             st.emitted_x, st.emitted_y, st.emitted_z = st.x, st.y, st.z
+            st.emitted_was_skewed = False
             out_stream.write(raw_line)
             return
 
@@ -526,6 +594,7 @@ class GCodeProcessor:
         st.arcs_linearized += 1
         st.segments_emitted += len(vertices)
         st.lines_skewed += 1
+        st.emitted_was_skewed = True
 
     def _process_command_line(
         self,
@@ -546,6 +615,15 @@ class GCodeProcessor:
                         f"Firmware skew command {fw_cmd} detected on line {line_no}; "
                         "disable firmware skew or enable coexistence"
                     )
+
+        first_word = code_clean.split(None, 1)[0]
+        gm_match = _GM_OPCODE_RE.match(first_word)
+        if gm_match is None:
+            out_stream.write(raw_line)
+            return
+        if gm_match.group(1).upper() == "M" and int(gm_match.group(2)) in (117, 118, 1002):
+            out_stream.write(raw_line)
+            return
 
         tokens = _parse_tokens(code_clean)
         if not tokens:
@@ -647,9 +725,11 @@ class GCodeProcessor:
                 if "X" in params:
                     st.x = params["X"]
                     st.emitted_x = params["X"]
+                    st.emitted_was_skewed = False
                 if "Y" in params:
                     st.y = params["Y"]
                     st.emitted_y = params["Y"]
+                    st.emitted_was_skewed = False
                 if "Z" in params:
                     st.z = params["Z"]
                     st.emitted_z = params["Z"]
@@ -661,14 +741,17 @@ class GCodeProcessor:
             if not any_axis:
                 st.x = st.y = st.z = None
                 st.emitted_x = st.emitted_y = st.emitted_z = None
+                st.emitted_was_skewed = False
             else:
                 token_letters = {t[0] for t in tokens}
                 if "X" in token_letters:
                     st.x = None
                     st.emitted_x = None
+                    st.emitted_was_skewed = False
                 if "Y" in token_letters:
                     st.y = None
                     st.emitted_y = None
+                    st.emitted_was_skewed = False
                 if "Z" in token_letters:
                     st.z = None
                     st.emitted_z = None
