@@ -267,9 +267,9 @@ Machine start/end routines and filament-swap blocks operate in raw machine coord
 
 | Transition | Trigger Condition | Skew State |
 | --- | --- | --- |
-| `PREAMBLE` to `BODY` | First `; LAYER_CHANGE` or non-`Custom` `;TYPE:` occurring after `; EXECUTABLE_BLOCK_START` (or after start G-code if `; EXECUTABLE_BLOCK_START` is absent in non-OrcaSlicer fixtures). | Transitions to **ON** |
-| `BODY` to `EPILOGUE` | `; EXECUTABLE_BLOCK_END`, `; MACHINE_END_GCODE`, or `; END_GCODE`. | Transitions to **OFF** |
-| Temporary Pause | `; CP TOOLCHANGE START` until `; CP TOOLCHANGE END`; executable `M620` opcode until executable `M621` opcode (comment-only mentions ignored). `; CHANGE_LAYER` never pauses skew. | **PAUSED** |
+| `PREAMBLE` to `BODY` | First `; LAYER_CHANGE` / `;LAYER_CHANGE`, `; CHANGE_LAYER`, or non-`Custom` `;TYPE:` / `; FEATURE:` occurring after `; EXECUTABLE_BLOCK_START` (or after start G-code if `; EXECUTABLE_BLOCK_START` is absent in non-OrcaSlicer fixtures). | Transitions to **ON** |
+| `BODY` to `EPILOGUE` | `; EXECUTABLE_BLOCK_END`, `; MACHINE_END_GCODE` / `; MACHINE_END_GCODE_START`, or `; END_GCODE`. | Transitions to **OFF** |
+| Temporary Pause | `; CP TOOLCHANGE START` until `; CP TOOLCHANGE END`; executable `M620` opcode until executable `M621` opcode (comment-only mentions ignored); `; FLUSH_START` / `; VFLUSH_START` until `; FLUSH_END` / `; VFLUSH_END`; `; NOZZLE_CHANGE_START` until `; NOZZLE_CHANGE_END`; and `;TYPE:Custom` / `; FEATURE: Custom` until the next non-`Custom` role or layer marker. `; CHANGE_LAYER` / `;LAYER_CHANGE` never pauses skew. | **PAUSED** |
 | Manual Override | `; SKEW_DISABLE` / `; SKEW_ENABLE` anywhere in G-code. | **OFF** / **ON** |
 
 ### 5.4 Command Handling Rules
