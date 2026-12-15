@@ -10,6 +10,7 @@ except ModuleNotFoundError:  # pragma: no cover - standalone CLI/library use
     orca = None  # type: ignore[assignment]
 
 if orca is not None:
+    from skewshift.calibration_page import SkewShiftPage
     from skewshift.skew_pipeline import SkewShiftPipeline
 
     @orca.plugin
@@ -17,8 +18,9 @@ if orca is not None:
         """Main OrcaSlicer plugin entrypoint registering SkewShift capabilities."""
 
         def register_capabilities(self) -> None:
+            orca.register_capability(SkewShiftPage)
             orca.register_capability(SkewShiftPipeline)
 
-    __all__ = ["__version__", "SkewShiftPlugin", "SkewShiftPipeline"]
+    __all__ = ["__version__", "SkewShiftPlugin", "SkewShiftPage", "SkewShiftPipeline"]
 else:
     __all__ = ["__version__"]

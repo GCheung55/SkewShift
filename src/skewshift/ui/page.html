@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<title>SkewShift Calibration</title>
+<style>
+  :root {
+    color-scheme: light dark;
+  }
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    font-family: var(--orca-font, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+    background: var(--orca-bg, transparent);
+    color: var(--orca-fg, inherit);
+    accent-color: var(--orca-accent, #0078d4);
+    margin: 0;
+    padding: 20px;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  h1 {
+    font-size: 18px;
+    margin: 0 0 4px 0;
+  }
+  h2 {
+    font-size: 15px;
+    margin: 0 0 10px 0;
+  }
+  h3 {
+    font-size: 13px;
+    margin: 0 0 6px 0;
+  }
+  .muted {
+    color: var(--orca-muted, #888);
+    font-size: 12px;
+    margin: 0;
+  }
+  .shell {
+    max-width: 1120px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .header-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .banner {
+    border: 1px solid var(--orca-border, #8886);
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+  .banner.error {
+    border-color: #d97706;
+  }
+  .banner[hidden] {
+    display: none;
+  }
+  .grid-main {
+    display: grid;
+    grid-template-columns: 260px 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 780px) {
+    .grid-main {
+      grid-template-columns: 1fr;
+    }
+  }
+  .card {
+    border: 1px solid var(--orca-border, #8885);
+    border-radius: 6px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .profile-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .profile-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--orca-border, #8884);
+    border-radius: 4px;
+    padding: 4px 6px;
+  }
+  .profile-item.active {
+    border-color: var(--orca-accent, #0078d4);
+  }
+  .profile-select-btn {
+    flex: 1;
+    text-align: left;
+    background: transparent;
+    color: var(--orca-fg, inherit);
+    border: none;
+    padding: 4px;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  fieldset {
+    border: 1px solid var(--orca-border, #8884);
+    border-radius: 5px;
+    padding: 10px 12px;
+    margin: 0;
+  }
+  legend {
+    font-weight: 600;
+    padding: 0 4px;
+  }
+  .radio-row, .inline-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    align-items: center;
+  }
+  .radio-opt, .checkbox-opt {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+  .planes-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 860px) {
+    .planes-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+  .plane-box {
+    border: 1px solid var(--orca-border, #8884);
+    border-radius: 5px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .field > label {
+    font-weight: 600;
+    font-size: 12px;
+  }
+  input[type="text"],
+  input[type="number"] {
+    width: 100%;
+    font: inherit;
+    padding: 6px 8px;
+    border: 1px solid var(--orca-border, #8886);
+    border-radius: 4px;
+    background: var(--orca-bg, inherit);
+    color: var(--orca-fg, inherit);
+  }
+  input:focus-visible,
+  button:focus-visible {
+    outline: 2px solid var(--orca-accent, #0078d4);
+    outline-offset: 2px;
+  }
+  .preview-line {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--orca-muted, #888);
+    min-height: 1.4em;
+  }
+  .preview-line.invalid {
+    color: #d97706;
+    font-weight: 600;
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  button.primary {
+    background: var(--orca-accent, #0078d4);
+    color: var(--orca-accent-fg, #ffffff);
+    border: 1px solid var(--orca-border, transparent);
+    border-radius: 4px;
+    padding: 7px 14px;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button.secondary {
+    background: transparent;
+    color: var(--orca-fg, inherit);
+    border: 1px solid var(--orca-border, #8886);
+    border-radius: 4px;
+    padding: 5px 10px;
+    font: inherit;
+    cursor: pointer;
+  }
+  .stl-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 860px) {
+    .stl-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+  .stl-card {
+    border: 1px solid var(--orca-border, #8884);
+    border-radius: 5px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .stl-path {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    word-break: break-all;
+    color: var(--orca-muted, #888);
+    margin: 0;
+  }
+  .settings-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  @media (max-width: 680px) {
+    .settings-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+</head>
+<body>
+  <main class="shell">
+    <div class="header-row">
+      <div>
+        <h1>SkewShift Calibration</h1>
+        <p class="muted">Manage named 3D skew profiles (XY, XZ, YZ), export 100 mm calibration frames, and select profiles in your Process preset's Post-processing Config.</p>
+      </div>
+      <span id="statusBadge" class="muted" role="status" aria-live="polite"></span>
+    </div>
+
+    <div id="errorBanner" class="banner error" role="alert" hidden></div>
+
+    <section class="grid-main" aria-label="Skew profile management">
+      <aside class="card" aria-label="Saved skew profiles">
+        <div class="actions">
+          <h2>Profiles</h2>
+          <button id="newProfileBtn" class="secondary" type="button">New Profile</button>
+        </div>
+        <ul id="profileList" class="profile-list"></ul>
+        <p id="emptyProfilesHint" class="muted">No profiles saved yet. Create a profile on the right.</p>
+      </aside>
+
+      <form id="profileForm" class="card" novalidate aria-labelledby="profileFormHeading">
+        <div class="actions">
+          <h2 id="profileFormHeading">Create Profile</h2>
+          <span id="editingBadge" class="muted"></span>
+        </div>
+
+        <div class="field">
+          <label for="profileNameInput">Profile Name <span aria-hidden="true">*</span></label>
+          <input id="profileNameInput" name="profileName" type="text" maxlength="80" required autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="profileNameHelp">
+          <span id="profileNameHelp" class="muted">1–80 characters (for example, X1C-Workshop-01).</span>
+        </div>
+
+        <fieldset>
+          <legend>Input Mode</legend>
+          <div class="radio-row">
+            <span class="radio-opt">
+              <input id="modeDiagonal" type="radio" name="inputMode" value="diagonal" checked>
+              <label for="modeDiagonal">Diagonal (Calipers)</label>
+            </span>
+            <span class="radio-opt">
+              <input id="modeAngle" type="radio" name="inputMode" value="angle">
+              <label for="modeAngle">Angle (deg)</label>
+            </span>
+            <span class="radio-opt">
+              <input id="modeTangent" type="radio" name="inputMode" value="tangent">
+              <label for="modeTangent">Tangent (s = tan &theta;)</label>
+            </span>
+          </div>
+        </fieldset>
+
+        <div class="planes-grid" id="planesGrid"></div>
+
+        <div class="actions">
+          <span id="profileDirtyNote" class="muted">Authoritative validation runs in Python on save (max &plusmn;5.0&deg;).</span>
+          <button id="saveProfileBtn" class="primary" type="submit">Save Profile</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="card" aria-label="100 mm Calibration STL Frames">
+      <div class="actions">
+        <div>
+          <h2>100 mm Calibration Frames</h2>
+          <p class="muted">Export bundled manifold STLs to plugin storage, import into OrcaSlicer, print, and measure diagonals A–C, B–D, and A–D.</p>
+        </div>
+        <button id="exportStlsBtn" class="primary" type="button">Export 100 mm STLs</button>
+      </div>
+      <div id="stlGrid" class="stl-grid"></div>
+    </section>
+
+    <form id="settingsForm" class="card" novalidate aria-labelledby="settingsHeading">
+      <h2 id="settingsHeading">Global Post-Processor Settings</h2>
+      <div class="settings-grid">
+        <div class="field">
+          <label for="arcTolInput">Arc Linearization Tolerance (mm)</label>
+          <input id="arcTolInput" name="arc_tolerance_mm" type="number" step="0.001" min="0.001" max="0.5" inputmode="decimal" aria-describedby="arcTolHelp">
+          <span id="arcTolHelp" class="muted">Range: 0.001–0.5 mm (default 0.01).</span>
+        </div>
+        <div class="field">
+          <label for="arcMinSegInput">Minimum Arc Segment Length (mm)</label>
+          <input id="arcMinSegInput" name="arc_min_segment_mm" type="number" step="0.01" min="0.01" max="1.0" inputmode="decimal" aria-describedby="arcMinHelp">
+          <span id="arcMinHelp" class="muted">Range: 0.01–1.0 mm (default 0.05).</span>
+        </div>
+      </div>
+
+      <fieldset>
+        <legend>Out-of-Bounds Policy</legend>
+        <div class="radio-row">
+          <span class="radio-opt">
+            <input id="oobError" type="radio" name="oobPolicy" value="error" checked>
+            <label for="oobError">Error (abort export if skewed moves exceed printable_area)</label>
+          </span>
+          <span class="radio-opt">
+            <input id="oobLog" type="radio" name="oobPolicy" value="log">
+            <label for="oobLog">Log warning and continue</label>
+          </span>
+        </div>
+      </fieldset>
+
+      <div class="actions">
+        <span class="checkbox-opt">
+          <input id="coexistCheck" name="allow_firmware_skew_coexistence" type="checkbox">
+          <label for="coexistCheck">Allow firmware skew coexistence (SET_SKEW / SKEW_PROFILE / M852 in preamble)</label>
+        </span>
+        <button id="saveSettingsBtn" class="primary" type="submit">Save Global Settings</button>
+      </div>
+    </form>
+  </main>
+
+<script>
+(() => {
+  const MAX_SKEW_DEG = 5.0;
+  const MAX_SKEW_TANGENT = Math.tan((MAX_SKEW_DEG * Math.PI) / 180.0);
+  const PLANES = [
+    { key: "xy", title: "XY Plane (Flat)", subtitle: "A=(0,0), D=+X, B=+Y, C=(+X,+Y)" },
+    { key: "xz", title: "XZ Plane (Upright)", subtitle: "A=(0,0), D=+X, B=+Z, C=(+X,+Z)" },
+    { key: "yz", title: "YZ Plane (Upright)", subtitle: "A=(0,0), D=+Y, B=+Z, C=(+Y,+Z)" },
+  ];
+
+  const state = {
+    profiles: {},
+    globalSettings: {
+      arc_tolerance_mm: 0.01,
+      arc_min_segment_mm: 0.05,
+      out_of_bounds_policy: "error",
+      allow_firmware_skew_coexistence: false,
+    },
+    stlPaths: null,
+    selectedName: null,
+    pendingDeleteName: null,
+    inputMode: "diagonal",
+    touchedFields: new Set(),
+  };
+
+  const statusBadge = document.getElementById("statusBadge");
+  const errorBanner = document.getElementById("errorBanner");
+  const profileListEl = document.getElementById("profileList");
+  const emptyProfilesHint = document.getElementById("emptyProfilesHint");
+  const profileForm = document.getElementById("profileForm");
+  const profileFormHeading = document.getElementById("profileFormHeading");
+  const editingBadge = document.getElementById("editingBadge");
+  const profileNameInput = document.getElementById("profileNameInput");
+  const planesGrid = document.getElementById("planesGrid");
+  const stlGrid = document.getElementById("stlGrid");
+  const exportStlsBtn = document.getElementById("exportStlsBtn");
+  const newProfileBtn = document.getElementById("newProfileBtn");
+  const settingsForm = document.getElementById("settingsForm");
+  const arcTolInput = document.getElementById("arcTolInput");
+  const arcMinSegInput = document.getElementById("arcMinSegInput");
+  const coexistCheck = document.getElementById("coexistCheck");
+
+  const planeWidgets = {};
+
+  function setStatus(text) {
+    statusBadge.textContent = String(text || "");
+  }
+
+  function showError(text) {
+    if (!text) {
+      errorBanner.hidden = true;
+      errorBanner.textContent = "";
+      return;
+    }
+    errorBanner.hidden = false;
+    errorBanner.textContent = String(text);
+  }
+
+  function sendToPython(payload) {
+    if (!window.orca || typeof window.orca.postMessage !== "function") {
+      showError("Orca pages bridge is unavailable.");
+      return;
+    }
+    window.orca.postMessage(payload);
+  }
+
+  function parseOptionalNumber(raw) {
+    const trimmed = String(raw || "").trim();
+    if (!trimmed) {
+      return null;
+    }
+    const val = Number(trimmed);
+    return Number.isFinite(val) ? val : NaN;
+  }
+
+  function previewPlane(planeKey) {
+    const w = planeWidgets[planeKey];
+    const mode = state.inputMode;
+    let factor = 0.0;
+    let errorMsg = "";
+
+    if (mode === "diagonal") {
+      const ac = parseOptionalNumber(w.ac.value);
+      const bd = parseOptionalNumber(w.bd.value);
+      const ad = parseOptionalNumber(w.ad.value);
+      if (ac === null && bd === null && ad === null) {
+        factor = 0.0;
+      } else if (ac === null || bd === null) {
+        errorMsg = "Enter both AC and BD.";
+      } else if (!Number.isFinite(ac) || ac <= 0 || !Number.isFinite(bd) || bd <= 0) {
+        errorMsg = "AC and BD must be positive.";
+      } else if (ad !== null && (!Number.isFinite(ad) || ad <= 0)) {
+        errorMsg = "AD must be positive.";
+      } else {
+        const acSq = ac * ac;
+        const bdSq = bd * bd;
+        let cosAlpha;
+        if (ad === null) {
+          cosAlpha = (acSq - bdSq) / (acSq + bdSq);
+        } else {
+          const abSq = 0.5 * (acSq + bdSq) - ad * ad;
+          if (abSq <= 0) {
+            errorMsg = "Invalid diagonal triangle (AB^2 <= 0).";
+          } else {
+            cosAlpha = (acSq - bdSq) / (4.0 * Math.sqrt(abSq) * ad);
+          }
+        }
+        if (!errorMsg) {
+          if (Math.abs(cosAlpha) >= 1.0) {
+            errorMsg = "Impossible diagonal geometry.";
+          } else {
+            factor = cosAlpha / Math.sqrt(1.0 - cosAlpha * cosAlpha);
+            if (Math.abs(factor) > MAX_SKEW_TANGENT) {
+              errorMsg = "Skew exceeds +/-5.0 deg limit.";
+            }
+          }
+        }
+      }
+    } else if (mode === "angle") {
+      const angle = parseOptionalNumber(w.angle.value);
+      if (angle === null) {
+        factor = 0.0;
+      } else if (!Number.isFinite(angle)) {
+        errorMsg = "Angle must be numeric.";
+      } else if (Math.abs(angle) > MAX_SKEW_DEG) {
+        errorMsg = "Angle must be within +/-5.0 deg.";
+      } else {
+        factor = Math.tan((angle * Math.PI) / 180.0);
+      }
+    } else {
+      const tang = parseOptionalNumber(w.tangent.value);
+      if (tang === null) {
+        factor = 0.0;
+      } else if (!Number.isFinite(tang)) {
+        errorMsg = "Tangent factor must be numeric.";
+      } else if (Math.abs(tang) > MAX_SKEW_TANGENT) {
+        errorMsg = "Factor exceeds +/-tan(5.0 deg).";
+      } else {
+        factor = tang;
+      }
+    }
+
+    if (errorMsg) {
+      w.preview.className = "preview-line invalid";
+      w.preview.textContent = errorMsg;
+      return { valid: false, factor: 0.0, error: errorMsg };
+    }
+    const deg = (Math.atan(factor) * 180.0) / Math.PI;
+    w.preview.className = "preview-line";
+    w.preview.textContent = "s_" + planeKey + " = " + factor.toFixed(6) + " (" + deg.toFixed(3) + " deg)";
+    return { valid: true, factor: factor, error: "" };
+  }
+
+  function updateModeVisibility() {
+    for (const p of PLANES) {
+      const w = planeWidgets[p.key];
+      w.diagGroup.hidden = state.inputMode !== "diagonal";
+      w.angleGroup.hidden = state.inputMode !== "angle";
+      w.tangentGroup.hidden = state.inputMode !== "tangent";
+      previewPlane(p.key);
+    }
+  }
+
+  function buildPlaneWidgets() {
+    for (const p of PLANES) {
+      const box = document.createElement("div");
+      box.className = "plane-box";
+
+      const title = document.createElement("h3");
+      title.textContent = p.title;
+      box.appendChild(title);
+
+      const sub = document.createElement("p");
+      sub.className = "muted";
+      sub.textContent = p.subtitle;
+      box.appendChild(sub);
+
+      function makeInput(idSuffix, labelText, stepVal) {
+        const wrap = document.createElement("div");
+        wrap.className = "field";
+        const lbl = document.createElement("label");
+        lbl.htmlFor = "plane-" + p.key + "-" + idSuffix;
+        lbl.textContent = labelText;
+        const inp = document.createElement("input");
+        inp.type = "number";
+        inp.step = stepVal;
+        inp.inputMode = "decimal";
+        inp.id = lbl.htmlFor;
+        inp.addEventListener("input", () => {
+          state.touchedFields.add(inp.id);
+          if (w.preview.classList.contains("invalid")) {
+            previewPlane(p.key);
+          }
+        });
+        inp.addEventListener("blur", () => {
+          if (state.touchedFields.has(inp.id) || inp.value.trim() !== "") {
+            previewPlane(p.key);
+          }
+        });
+        wrap.appendChild(lbl);
+        wrap.appendChild(inp);
+        return { wrap, inp };
+      }
+
+      const diagGroup = document.createElement("div");
+      diagGroup.className = "field";
+      const acField = makeInput("ac", "Diagonal AC (mm)", "0.01");
+      const bdField = makeInput("bd", "Diagonal BD (mm)", "0.01");
+      const adField = makeInput("ad", "Axis AD (mm, optional)", "0.01");
+      diagGroup.appendChild(acField.wrap);
+      diagGroup.appendChild(bdField.wrap);
+      diagGroup.appendChild(adField.wrap);
+
+      const angleGroup = document.createElement("div");
+      angleGroup.className = "field";
+      const angleField = makeInput("angle", "Skew Angle (deg)", "0.001");
+      angleGroup.appendChild(angleField.wrap);
+
+      const tangentGroup = document.createElement("div");
+      tangentGroup.className = "field";
+      const tangentField = makeInput("tangent", "Tangent Factor s", "0.000001");
+      tangentGroup.appendChild(tangentField.wrap);
+
+      const preview = document.createElement("div");
+      preview.className = "preview-line";
+
+      box.appendChild(diagGroup);
+      box.appendChild(angleGroup);
+      box.appendChild(tangentGroup);
+      box.appendChild(preview);
+      planesGrid.appendChild(box);
+
+      const w = {
+        diagGroup,
+        angleGroup,
+        tangentGroup,
+        ac: acField.inp,
+        bd: bdField.inp,
+        ad: adField.inp,
+        angle: angleField.inp,
+        tangent: tangentField.inp,
+        preview,
+      };
+      planeWidgets[p.key] = w;
+    }
+  }
+
+  function loadProfileIntoForm(name) {
+    state.selectedName = name;
+    state.pendingDeleteName = null;
+    state.touchedFields.clear();
+    const prof = name && state.profiles[name] ? state.profiles[name] : null;
+    profileFormHeading.textContent = prof ? "Edit Profile" : "Create Profile";
+    editingBadge.textContent = prof ? "Editing: " + name : "New unsaved profile";
+    profileNameInput.value = prof ? name : "";
+    profileNameInput.removeAttribute("aria-invalid");
+
+    const mode = prof && prof.input_mode ? prof.input_mode : "diagonal";
+    state.inputMode = mode;
+    const radioEl = profileForm.querySelector('input[name="inputMode"][value="' + mode + '"]');
+    if (radioEl) {
+      radioEl.checked = true;
+    }
+
+    for (const p of PLANES) {
+      const w = planeWidgets[p.key];
+      const meas = prof && prof.measurements && prof.measurements[p.key] ? prof.measurements[p.key] : {};
+      w.ac.value = meas.ac !== null && meas.ac !== undefined ? String(meas.ac) : "";
+      w.bd.value = meas.bd !== null && meas.bd !== undefined ? String(meas.bd) : "";
+      w.ad.value = meas.ad !== null && meas.ad !== undefined ? String(meas.ad) : "";
+      const ang = prof && prof.angles_deg ? prof.angles_deg[p.key] : null;
+      w.angle.value = ang !== null && ang !== undefined ? String(ang) : "";
+      const fac = prof && prof.factors ? prof.factors["s_" + p.key] : 0;
+      w.tangent.value = fac ? String(fac) : "";
+    }
+    updateModeVisibility();
+    renderProfileList();
+  }
+
+  function renderProfileList() {
+    while (profileListEl.firstChild) {
+      profileListEl.removeChild(profileListEl.firstChild);
+    }
+    const names = Object.keys(state.profiles).sort();
+    emptyProfilesHint.hidden = names.length > 0;
+
+    for (const name of names) {
+      const li = document.createElement("li");
+      li.className = "profile-item" + (state.selectedName === name ? " active" : "");
+
+      const selectBtn = document.createElement("button");
+      selectBtn.type = "button";
+      selectBtn.className = "profile-select-btn";
+      selectBtn.textContent = name;
+      selectBtn.addEventListener("click", () => loadProfileIntoForm(name));
+      li.appendChild(selectBtn);
+
+      if (state.pendingDeleteName === name) {
+        const confirmBtn = document.createElement("button");
+        confirmBtn.type = "button";
+        confirmBtn.className = "secondary";
+        confirmBtn.textContent = "Confirm";
+        confirmBtn.addEventListener("click", () => {
+          setStatus("Deleting " + name + "...");
+          sendToPython({ type: "delete_profile", name: name });
+        });
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "secondary";
+        cancelBtn.textContent = "Cancel";
+        cancelBtn.addEventListener("click", () => {
+          state.pendingDeleteName = null;
+          renderProfileList();
+        });
+        li.appendChild(confirmBtn);
+        li.appendChild(cancelBtn);
+      } else {
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "secondary";
+        delBtn.textContent = "Delete";
+        delBtn.addEventListener("click", () => {
+          state.pendingDeleteName = name;
+          renderProfileList();
+        });
+        li.appendChild(delBtn);
+      }
+
+      profileListEl.appendChild(li);
+    }
+  }
+
+  function renderSettings() {
+    const gs = state.globalSettings || {};
+    arcTolInput.value = String(gs.arc_tolerance_mm ?? 0.01);
+    arcMinSegInput.value = String(gs.arc_min_segment_mm ?? 0.05);
+    const pol = gs.out_of_bounds_policy === "log" ? "log" : "error";
+    const polEl = settingsForm.querySelector('input[name="oobPolicy"][value="' + pol + '"]');
+    if (polEl) {
+      polEl.checked = true;
+    }
+    coexistCheck.checked = Boolean(gs.allow_firmware_skew_coexistence);
+  }
+
+  async function copyPathText(pathText, btn) {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(pathText);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = pathText;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      setStatus("Copied STL path to clipboard.");
+      btn.textContent = "Copied";
+      setTimeout(() => { btn.textContent = "Copy Path"; }, 1200);
+    } catch (_err) {
+      setStatus("Select and copy the STL path manually.");
+    }
+  }
+
+  function renderStlPaths() {
+    while (stlGrid.firstChild) {
+      stlGrid.removeChild(stlGrid.firstChild);
+    }
+    for (const p of PLANES) {
+      const card = document.createElement("div");
+      card.className = "stl-card";
+      const h = document.createElement("h3");
+      h.textContent = p.title;
+      card.appendChild(h);
+
+      const pathText = state.stlPaths && state.stlPaths[p.key] ? String(state.stlPaths[p.key]) : "";
+      const pEl = document.createElement("p");
+      pEl.className = "stl-path";
+      pEl.textContent = pathText || "Not exported yet. Click Export 100 mm STLs.";
+      card.appendChild(pEl);
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "secondary";
+      copyBtn.textContent = "Copy Path";
+      copyBtn.disabled = !pathText;
+      copyBtn.addEventListener("click", () => copyPathText(pathText, copyBtn));
+      card.appendChild(copyBtn);
+
+      stlGrid.appendChild(card);
+    }
+  }
+
+  profileForm.addEventListener("change", (ev) => {
+    if (ev.target && ev.target.name === "inputMode") {
+      state.inputMode = ev.target.value;
+      updateModeVisibility();
+    }
+  });
+
+  profileNameInput.addEventListener("input", () => {
+    profileNameInput.removeAttribute("aria-invalid");
+  });
+
+  profileForm.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    showError("");
+    const cleanName = profileNameInput.value.trim();
+    if (!cleanName || cleanName.length > 80) {
+      profileNameInput.setAttribute("aria-invalid", "true");
+      showError("Profile name must be 1–80 non-whitespace characters.");
+      profileNameInput.focus();
+      return;
+    }
+
+    for (const p of PLANES) {
+      const check = previewPlane(p.key);
+      if (!check.valid) {
+        showError(p.key.toUpperCase() + " plane: " + check.error);
+        return;
+      }
+    }
+
+    const measurements = {};
+    const angles_deg = {};
+    const factors = {};
+    for (const p of PLANES) {
+      const w = planeWidgets[p.key];
+      measurements[p.key] = {
+        ac: parseOptionalNumber(w.ac.value),
+        bd: parseOptionalNumber(w.bd.value),
+        ad: parseOptionalNumber(w.ad.value),
+      };
+      angles_deg[p.key] = parseOptionalNumber(w.angle.value);
+      const tang = parseOptionalNumber(w.tangent.value);
+      factors["s_" + p.key] = tang === null ? 0.0 : tang;
+    }
+
+    setStatus("Saving profile...");
+    sendToPython({
+      type: "save_profile",
+      name: cleanName,
+      previous_name: state.selectedName,
+      profile: {
+        input_mode: state.inputMode,
+        measurements: measurements,
+        angles_deg: angles_deg,
+        factors: factors,
+      },
+    });
+    state.selectedName = cleanName;
+  });
+
+  newProfileBtn.addEventListener("click", () => {
+    showError("");
+    loadProfileIntoForm(null);
+    profileNameInput.focus();
+  });
+
+  exportStlsBtn.addEventListener("click", () => {
+    showError("");
+    setStatus("Exporting 100 mm calibration STLs...");
+    sendToPython({ type: "export_calibration_stls" });
+  });
+
+  settingsForm.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    showError("");
+    const tol = Number(arcTolInput.value);
+    const minSeg = Number(arcMinSegInput.value);
+    const polEl = settingsForm.querySelector('input[name="oobPolicy"]:checked');
+    const pol = polEl ? polEl.value : "error";
+    setStatus("Saving global settings...");
+    sendToPython({
+      type: "save_global_settings",
+      global_settings: {
+        arc_tolerance_mm: tol,
+        arc_min_segment_mm: minSeg,
+        out_of_bounds_policy: pol,
+        allow_firmware_skew_coexistence: Boolean(coexistCheck.checked),
+      },
+    });
+  });
+
+  buildPlaneWidgets();
+  renderStlPaths();
+  loadProfileIntoForm(null);
+
+  if (window.orca && typeof window.orca.onMessage === "function") {
+    window.orca.onMessage((msg) => {
+      if (!msg || typeof msg !== "object") {
+        return;
+      }
+      if (msg.type === "state_sync") {
+        showError("");
+        state.profiles = msg.profiles && typeof msg.profiles === "object" ? msg.profiles : {};
+        if (msg.global_settings && typeof msg.global_settings === "object") {
+          state.globalSettings = msg.global_settings;
+        }
+        if (msg.stl_paths !== undefined) {
+          state.stlPaths = msg.stl_paths;
+        }
+        if (state.selectedName && !state.profiles[state.selectedName]) {
+          state.selectedName = null;
+        }
+        renderSettings();
+        renderStlPaths();
+        if (state.selectedName) {
+          loadProfileIntoForm(state.selectedName);
+        } else {
+          renderProfileList();
+        }
+        setStatus("Synced.");
+      } else if (msg.type === "calibration_stls_ready") {
+        showError("");
+        state.stlPaths = msg.stl_paths || null;
+        renderStlPaths();
+        setStatus("Exported 100 mm calibration STLs.");
+      } else if (msg.type === "error") {
+        showError(msg.message || "Unknown SkewShift error.");
+        setStatus("Error.");
+      }
+    });
+  }
+
+  sendToPython({ type: "ready" });
+})();
+</script>
+</body>
+</html>

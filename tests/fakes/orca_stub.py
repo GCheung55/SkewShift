@@ -115,8 +115,28 @@ class SlicingPipelineCapabilityBase(PythonPluginBase):
 
 
 class PagesPluginCapabilityBase(PythonPluginBase):
+    """Stub mirror of OrcaSlicer's `orca.pages.PagesPluginCapabilityBase`."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.posted_messages: list[Any] = []
+
     def get_type(self) -> PluginType:
         return PluginType.Pages
+
+    def get_ui(self) -> str:
+        raise NotImplementedError
+
+    def get_icon(self) -> str:
+        return ""
+
+    def on_message(self, data: Any) -> None:
+        return None
+
+    def post_message(self, data: Any) -> None:
+        # Mirror OrcaSlicer JSON round-trip across C++/webview IPC bridge.
+        round_tripped = json.loads(json.dumps(data))
+        self.posted_messages.append(round_tripped)
 
 
 class PluginBase:
@@ -145,7 +165,7 @@ class SlicingPipelineContext:
         self.print = None
         self.object = None
         self.host = host
-        self.orca_version = "2.3.2-nightly-stub"
+        self.orca_version = "2.5.3-stub"
         self._config_values = dict(config_values or {})
         self._cancel_fn = cancel_fn
 
@@ -266,13 +286,20 @@ def install_orca_stub(storage_dir: Path) -> Iterator[OrcaStub]:
     }
     saved = {key: sys.modules.get(key) for key in submodules}
     was_pipeline_loaded = "skewshift.skew_pipeline" in sys.modules
+    was_page_loaded = "skewshift.calibration_page" in sys.modules
     was_pkg_loaded = "skewshift" in sys.modules
     sys.modules.update(submodules)
     try:
         import skewshift.skew_pipeline
+
         if was_pipeline_loaded:
             importlib.reload(skewshift.skew_pipeline)
+        import skewshift.calibration_page
+
+        if was_page_loaded:
+            importlib.reload(skewshift.calibration_page)
         import skewshift
+
         if was_pkg_loaded:
             importlib.reload(skewshift)
         stub.load_plugin()
@@ -285,5 +312,7 @@ def install_orca_stub(storage_dir: Path) -> Iterator[OrcaStub]:
                 sys.modules[key] = prev
         if "skewshift.skew_pipeline" in sys.modules:
             importlib.reload(sys.modules["skewshift.skew_pipeline"])
+        if "skewshift.calibration_page" in sys.modules:
+            importlib.reload(sys.modules["skewshift.calibration_page"])
         if "skewshift" in sys.modules:
             importlib.reload(sys.modules["skewshift"])
