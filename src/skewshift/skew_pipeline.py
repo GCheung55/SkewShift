@@ -138,6 +138,7 @@ def render_config_ui_html(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
 <title>SkewShift Post-Processor Config</title>
 <style>
   :root {{
@@ -217,9 +218,9 @@ def render_config_ui_html(
       <select id="profileSelect"></select>
       <p class="hint">Manage calibration profiles in the top-level SkewShift tab.</p>
     </div>
-    <div id="alertBox" class="alert" hidden></div>
+    <div id="alertBox" class="alert" role="alert" hidden></div>
     <div class="actions">
-      <span id="statusText" class="status"></span>
+      <span id="statusText" class="status" role="status" aria-live="polite"></span>
       <button id="saveButton" type="button">Save Profile Selection</button>
     </div>
   </div>
@@ -230,6 +231,7 @@ def render_config_ui_html(
   const alertEl = document.getElementById("alertBox");
   const statusEl = document.getElementById("statusText");
   const saveBtn = document.getElementById("saveButton");
+  let savedProfile = "";
 
   function showAlert(message) {{
     if (!message) {{
@@ -305,6 +307,7 @@ def render_config_ui_html(
       if (ok === false) {{
         setStatus("Failed to save configuration.");
       }} else {{
+        savedProfile = chosen;
         setStatus(chosen ? "Saved profile: " + chosen : "SkewShift disabled for preset.");
         if (!chosen || (INITIAL.profiles || []).includes(chosen)) {{
           showAlert(INITIAL.error || "");
@@ -328,10 +331,18 @@ def render_config_ui_html(
         showAlert("Failed to read preset config: " + String(err));
       }}
     }}
+    savedProfile = selected;
     populateSelect(selected);
+    setStatus("");
   }}
 
-  selectEl.addEventListener("change", saveSelection);
+  selectEl.addEventListener("change", () => {{
+    if (selectEl.value !== savedProfile) {{
+      setStatus("Unsaved changes — click Save Profile Selection.");
+    }} else {{
+      setStatus("");
+    }}
+  }});
   saveBtn.addEventListener("click", saveSelection);
   init();
 }})();
