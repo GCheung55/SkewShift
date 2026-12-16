@@ -20,6 +20,9 @@ dev = [
   "pytest>=8.0",
   "pytest-cov>=5.0",
 ]
+ui = [
+  "playwright>=1.50",
+]
 
 [project.urls]
 Homepage = "https://github.com/GCheung55/SkewShift"
@@ -36,6 +39,9 @@ skewshift = ["ui/*.html", "assets/*.stl"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+  "ui: headless Chromium browser behavior tests requiring the [ui] extra",
+]
 
 [tool.coverage.run]
 source = ["skewshift"]
