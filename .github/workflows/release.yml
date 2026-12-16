@@ -44,76 +44,11 @@ jobs:
       - name: Run pytest
         run: pytest -m "not ui"
 
-      - name: Build and validate wheel
-        run: |
-          python -m build --wheel
-          python3 - <<'PY'
-          import os
-          import zipfile
+      - name: Build pure-Python wheel
+        run: python -m build --wheel
 
-          ver = os.environ["RELEASE_VERSION"]
-          whl_path = f"dist/skewshift-{ver}-py3-none-any.whl"
-          assert os.path.exists(whl_path), f"Missing expected wheel: {whl_path}"
-          with zipfile.ZipFile(whl_path) as zf:
-              names = zf.namelist()
-              dist_infos = {n.split("/")[0] for n in names if ".dist-info/" in n}
-              assert len(dist_infos) == 1, f"Expected 1 .dist-info dir, got {dist_infos}"
-              di = next(iter(dist_infos))
-              for required in ("METADATA", "WHEEL", "RECORD"):
-                  assert f"{di}/{required}" in names, f"Missing {di}/{required}"
-              for req_pkg_file in (
-                  "skewshift/py.typed",
-                  "skewshift/_version.py",
-                  "skewshift/ui/page.html",
-                  "skewshift/assets/calibration_xy_100mm.stl",
-                  "skewshift/assets/calibration_xz_100mm.stl",
-                  "skewshift/assets/calibration_yz_100mm.stl",
-              ):
-                  assert req_pkg_file in names, f"Missing {req_pkg_file} in wheel"
-              wheel_txt = zf.read(f"{di}/WHEEL").decode("utf-8")
-              assert "Tag: py3-none-any" in wheel_txt, f"Unexpected WHEEL tags:\n{wheel_txt}"
-              meta_txt = zf.read(f"{di}/METADATA").decode("utf-8")
-              assert "Name: SkewShift" in meta_txt, f"Unexpected METADATA:\n{meta_txt}"
-              assert f"Version: {ver}" in meta_txt, f"Unexpected Version in METADATA:\n{meta_txt}"
-              for line in meta_txt.splitlines():
-                  if line.startswith(("Requires-Dist:", "Provides-Extra:")):
-                      raise AssertionError(f"Unexpected dependency/extra metadata: {line}")
-          print(f"Verified release wheel: {whl_path}")
-          PY
-
-      - name: Verify isolated offline wheel install without orca
-        run: |
-          python3 - <<'PY'
-          import os
-          import subprocess
-          import tempfile
-          from pathlib import Path
-
-          ver = os.environ["RELEASE_VERSION"]
-          whl_path = Path(f"dist/skewshift-{ver}-py3-none-any.whl").resolve()
-          with tempfile.TemporaryDirectory() as tmp_dir:
-              venv_dir = Path(tmp_dir) / "venv"
-              subprocess.run(["python3", "-m", "venv", str(venv_dir)], check=True)
-              vpy = venv_dir / "bin" / "python"
-              subprocess.run(
-                  [str(vpy), "-m", "pip", "install", "--no-deps", "--no-index", str(whl_path)],
-                  check=True,
-              )
-              subprocess.run(
-                  [
-                      str(vpy),
-                      "-c",
-                      f"import skewshift; assert skewshift.__version__ == {ver!r}",
-                  ],
-                  cwd=tmp_dir,
-                  check=True,
-              )
-          PY
-
-      - name: Generate SHA-256 checksum
-        run: |
-          cd dist
-          sha256sum "skewshift-${RELEASE_VERSION}-py3-none-any.whl" > SHA256SUMS.txt
+      - name: Verify wheel metadata, offline install, and write SHA256SUMS.txt
+        run: python scripts/dev.py verify-wheel --write-sha256
 
       - name: Create Draft GitHub Release
         env:

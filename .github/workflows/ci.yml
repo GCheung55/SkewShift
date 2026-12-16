@@ -31,73 +31,42 @@ jobs:
           '
 
       - name: Validate documentation links and Orca Cloud listing
-        run: |
-          python3 - <<'PY'
-          import os
-          import re
-
-          link_re = re.compile(r"(!?)\[[^\]]*\]\(([^)]+)\)")
-          doc_files = [
-              "README.md",
-              "CONTRIBUTING.md",
-              "CHANGELOG.md",
-              "SECURITY.md",
-              "RELEASE.md",
-              "docs/design/initial-spec.md",
-          ]
-
-          for rel in doc_files:
-              text = open(rel, encoding="utf-8").read()
-              for is_img, target in link_re.findall(text):
-                  if target.startswith(("http://", "https://", "#")):
-                      continue
-                  target_path = os.path.normpath(
-                      os.path.join(os.path.dirname(rel), target.split("#")[0])
-                  )
-                  assert os.path.exists(target_path), f"{rel}: broken link {target}"
-
-          orca_text = open("docs/orca-cloud.md", encoding="utf-8").read()
-          assert 100 <= len(orca_text) <= 10000, f"docs/orca-cloud.md length={len(orca_text)}"
-          for is_img, target in link_re.findall(orca_text):
-              if not is_img and not target.startswith(("https://", "#")):
-                  raise AssertionError(f"docs/orca-cloud.md has relative link: {target}")
-
-          print(f"Docs OK (docs/orca-cloud.md chars={len(orca_text)})")
-          PY
+        run: python3 scripts/dev.py check-docs
 
   python-tests-and-wheel:
-    runs-on: ubuntu-latest
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.12", "3.13", "3.14"]
+
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Check for pyproject.toml
-        id: pkg
-        run: |
-          if [ -f pyproject.toml ]; then
-            echo "has_pyproject=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_pyproject=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping Python tests and wheel build until pyproject.toml is added in Slice 1."
-          fi
-
-      - name: Set up Python 3.12
-        if: steps.pkg.outputs.has_pyproject == 'true'
+      - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
+
+      - name: Upgrade pip and install build
+        run: python -m pip install --upgrade pip build
 
       - name: Install package with dev dependencies
-        if: steps.pkg.outputs.has_pyproject == 'true'
-        run: python -m pip install --upgrade pip build && pip install --group dev -e .
+        run: python -m pip install --group dev -e .
+
+      - name: Run test suite and CLI smoke test
+        run: python scripts/dev.py test
 
       - name: Run pytest with coverage
-        if: steps.pkg.outputs.has_pyproject == 'true'
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12' }}
         run: pytest -m "not ui" --cov=skewshift --cov-report=term-missing --cov-report=xml:coverage.xml
 
       - name: Upload coverage to Codecov
-        if: steps.pkg.outputs.has_pyproject == 'true'
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12' }}
         uses: codecov/codecov-action@v5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -106,42 +75,10 @@ jobs:
           fail_ci_if_error: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
 
       - name: Build pure-Python wheel
-        if: steps.pkg.outputs.has_pyproject == 'true'
         run: python -m build --wheel
 
-      - name: Validate wheel metadata and tags
-        if: steps.pkg.outputs.has_pyproject == 'true'
-        run: |
-          python3 - <<'PY'
-          import glob
-          import zipfile
-
-          wheels = glob.glob("dist/skewshift-*-py3-none-any.whl")
-          assert len(wheels) == 1, f"Expected 1 py3-none-any wheel, got {wheels}"
-          whl_path = wheels[0]
-
-          with zipfile.ZipFile(whl_path) as zf:
-              names = zf.namelist()
-              dist_infos = {n.split("/")[0] for n in names if ".dist-info/" in n}
-              assert len(dist_infos) == 1, f"Expected 1 .dist-info dir, got {dist_infos}"
-              di = next(iter(dist_infos))
-              for required in ("METADATA", "WHEEL", "RECORD"):
-                  assert f"{di}/{required}" in names, f"Missing {di}/{required}"
-
-              wheel_txt = zf.read(f"{di}/WHEEL").decode("utf-8")
-              assert "Tag: py3-none-any" in wheel_txt, f"Unexpected WHEEL tags:\n{wheel_txt}"
-
-              meta_txt = zf.read(f"{di}/METADATA").decode("utf-8")
-              assert "Name: SkewShift" in meta_txt, "Missing Name: SkewShift in METADATA"
-              assert "Version: " in meta_txt, "Missing Version in METADATA"
-              assert "skewshift/py.typed" in names, "Missing skewshift/py.typed in wheel"
-              assert "skewshift/_version.py" in names, "Missing skewshift/_version.py in wheel"
-              for line in meta_txt.splitlines():
-                  if line.startswith(("Requires-Dist:", "Provides-Extra:")):
-                      raise AssertionError(f"Unexpected dependency/extra metadata in wheel: {line}")
-
-          print(f"Wheel OK: {whl_path}")
-          PY
+      - name: Verify built wheel metadata and offline install without orca
+        run: python scripts/dev.py verify-wheel
 
   ui-browser-tests:
     runs-on: ubuntu-latest
@@ -154,7 +91,16 @@ jobs:
           python-version: "3.12"
 
       - name: Install package with dev and ui dependencies
-        run: python -m pip install --upgrade pip && pip install --group dev --group ui -e .
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --group dev --group ui -e .
+
+      - name: Cache Playwright Chromium browser
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pyproject.toml') }}
+          restore-keys: playwright-${{ runner.os }}-
 
       - name: Install Playwright Chromium
         run: python -m playwright install --with-deps chromium
@@ -173,7 +119,9 @@ jobs:
           python-version: "3.12"
 
       - name: Install package with dev dependencies
-        run: python -m pip install --upgrade pip && pip install --group dev -e .
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --group dev -e .
 
       - name: Run Ruff lint checks
         run: ruff check .
@@ -182,4 +130,4 @@ jobs:
         run: ruff format --check .
 
       - name: Run mypy type check
-        run: mypy src
+        run: mypy src scripts
