@@ -225,4 +225,5 @@ __marimo__/
 # macOS and SkewShift temporary files
 .DS_Store
 *.skew.tmp
+.worktrees/
 

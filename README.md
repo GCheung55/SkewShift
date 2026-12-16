@@ -70,7 +70,7 @@ git clone https://github.com/GCheung55/SkewShift.git
 cd SkewShift
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"
+pip install --upgrade pip && pip install --group dev -e .
 ```
 
 ### Running Tests

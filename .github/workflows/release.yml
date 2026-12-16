@@ -19,24 +19,23 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Verify release tag matches pyproject.toml version
+      - name: Verify release tag matches package version
         run: |
           python3 - <<'PY'
           import os
-          import tomllib
+          import sys
 
-          assert os.path.exists("pyproject.toml"), "pyproject.toml is required to build a release wheel"
+          sys.path.insert(0, "src")
+          from skewshift._version import __version__ as pkg_version
+
           tag_version = os.environ["GITHUB_REF_NAME"].removeprefix("v")
-          with open("pyproject.toml", "rb") as f:
-              data = tomllib.load(f)
-          pkg_version = data["project"]["version"]
-          assert pkg_version == tag_version, f"Tag {tag_version} != pyproject.toml {pkg_version}"
+          assert pkg_version == tag_version, f"Tag {tag_version} != skewshift._version.__version__ {pkg_version}"
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_f:
               env_f.write(f"RELEASE_VERSION={pkg_version}\n")
           PY
 
       - name: Install package with dev dependencies
-        run: python -m pip install --upgrade pip build && pip install -e ".[dev]"
+        run: python -m pip install --upgrade pip build && pip install --group dev -e .
 
       - name: Run pytest
         run: pytest
