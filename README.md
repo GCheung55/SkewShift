@@ -2,8 +2,12 @@
 
 In-slicer XY, XZ, and YZ axis skew calibration and arc-safe G-code compensation for OrcaSlicer.
 
-[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
+[![CI](https://github.com/GCheung55/SkewShift/actions/workflows/ci.yml/badge.svg)](https://github.com/GCheung55/SkewShift/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/GCheung55/SkewShift/graph/badge.svg)](https://codecov.io/gh/GCheung55/SkewShift)
+[![Release](https://img.shields.io/github/v/release/GCheung55/SkewShift?include_prereleases)](https://github.com/GCheung55/SkewShift/releases)
+[![OrcaSlicer](https://img.shields.io/badge/OrcaSlicer-Nightly%20%28Py3.12%2B%29-00786f.svg)](https://github.com/OrcaSlicer/OrcaSlicer)
+[![Python](https://img.shields.io/badge/python-%3E%3D3.12-3776ab.svg)](pyproject.toml)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 
 ## About
 
@@ -11,7 +15,7 @@ Mechanical frame misalignment on FFF 3D printers introduces non-orthogonal axis 
 
 SkewShift solves this inside OrcaSlicer. You manage named skew profiles in a top-level **SkewShift** tab, select the active profile per process preset, and SkewShift compensates straight moves and linearizes `G17` `G2`/`G3` arcs into `G1` chords during G-code export.
 
-> **Status:** SkewShift is in pre-release development (initial release starts at `0.0.1`). The technical specification is complete in [initial-spec.md](docs/design/initial-spec.md); plugin implementation is tracked in issues [#4](https://github.com/GCheung55/SkewShift/issues/4), [#5](https://github.com/GCheung55/SkewShift/issues/5), and [#6](https://github.com/GCheung55/SkewShift/issues/6).
+> **Status:** SkewShift is in pre-release development (version `0.0.1`). Core Slices 1–3 ([#4](https://github.com/GCheung55/SkewShift/issues/4), [#5](https://github.com/GCheung55/SkewShift/issues/5), and [#6](https://github.com/GCheung55/SkewShift/issues/6)) are implemented on `main` per [initial-spec.md](docs/design/initial-spec.md). Plugin branding ([#30](https://github.com/GCheung55/SkewShift/issues/30)) and UI screenshots ([#31](https://github.com/GCheung55/SkewShift/issues/31)) are deferred pending final visual design.
 
 ## Features
 
@@ -48,6 +52,17 @@ SkewShift solves this inside OrcaSlicer. You manage named skew profiles in a top
 4. **Select the active profile:** Open **SkewShift Post-Processor**'s **Config** dialog on that preset and pick your saved profile name (or `Disabled`).
 5. **Slice and export:** Slice normally (with or without Arc Fitting). SkewShift prepends `; SKEWSHIFT_APPLIED ...` on line 1 of the exported `.gcode` file to prevent double execution across export and upload.
 
+### Standalone CLI
+
+You can also run SkewShift directly against exported ASCII `.gcode` files outside OrcaSlicer:
+
+```bash
+skewshift --version
+skewshift --input part.gcode --output part_skewed.gcode --s-xy 0.002 --verify-idempotent
+# Or run via module invocation:
+python -m skewshift --input part.gcode --output part_skewed.gcode --s-xy 0.002
+```
+
 ## Documentation
 
 - [Technical Design Specification](docs/design/initial-spec.md)
@@ -55,15 +70,14 @@ SkewShift solves this inside OrcaSlicer. You manage named skew profiles in a top
 - [Changelog](CHANGELOG.md)
 - [Release Process](RELEASE.md)
 - [Contributing Guide](CONTRIBUTING.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Security Policy](SECURITY.md)
 
 ## Contributing
 
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) before opening a pull request.
 
 ### Development Setup
-
-*(Available once Slice 1 lands `pyproject.toml`.)*
 
 ```bash
 git clone https://github.com/GCheung55/SkewShift.git
@@ -73,17 +87,30 @@ source .venv/bin/activate
 pip install --upgrade pip && pip install --group dev -e .
 ```
 
-### Running Tests
+To run the headless Chromium browser UI tests as well:
 
 ```bash
-pytest
+pip install --group dev --group ui -e .
+python -m playwright install chromium
+```
+
+### Running Checks and Tests
+
+```bash
+python scripts/dev.py test          # Run unit tests (non-UI) + CLI smoke check
+pytest -m ui -v                     # Run Playwright Chromium UI behavior tests
+ruff check . && ruff format --check . && mypy src scripts
+python scripts/dev.py check-docs    # Validate documentation links and OrcaCloud listing rules
+python scripts/dev.py build --verify
+python scripts/preview_ui.py --view page --theme dark   # Preview UIs locally in a browser
 ```
 
 ## Roadmap
 
-- [ ] **Slice 1 ([#4](https://github.com/GCheung55/SkewShift/issues/4)):** Core skew math, `G17` arc linearization, and streaming G-code processor
-- [ ] **Slice 2 ([#5](https://github.com/GCheung55/SkewShift/issues/5)):** OrcaSlicer plugin entrypoint, `ProfileStore`, and `SkewShiftPipeline`
-- [ ] **Slice 3 ([#6](https://github.com/GCheung55/SkewShift/issues/6)):** Top-level `SkewShift` calibration tab (`orca.pages`) and bundled static 100 mm STLs
+- [x] **Slice 1 ([#4](https://github.com/GCheung55/SkewShift/issues/4)):** Core skew math, `G17` arc linearization, and streaming G-code processor
+- [x] **Slice 2 ([#5](https://github.com/GCheung55/SkewShift/issues/5)):** OrcaSlicer plugin entrypoint, `ProfileStore`, and `SkewShiftPipeline`
+- [x] **Slice 3 ([#6](https://github.com/GCheung55/SkewShift/issues/6)):** Top-level `SkewShift` calibration tab (`orca.pages`) and bundled static 100 mm STLs
+- [ ] **Visual polish ([#30](https://github.com/GCheung55/SkewShift/issues/30), [#31](https://github.com/GCheung55/SkewShift/issues/31)):** Plugin icon/branding assets and light/dark UI screenshots *(awaiting design)*
 - [ ] **Future work:** Post-skew `G2`/`G3` arc re-fitting, `G18`/`G19` arcs, and `G20` inch unit support
 
 ## License

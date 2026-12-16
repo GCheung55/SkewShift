@@ -4,8 +4,8 @@
 
 | Version | Supported |
 | --- | --- |
-| `main` (pre-release) | Yes |
-| `0.0.x` (planned, starting at `0.0.1`) | Yes |
+| `0.0.1` / `main` | Yes |
+| `< 0.0.1` | No |
 
 ## Reporting a Vulnerability
 
