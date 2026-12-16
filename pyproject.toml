@@ -37,6 +37,9 @@ ui = [
   "playwright>=1.50",
 ]
 
+[project.scripts]
+skewshift = "skewshift.gcode_processor:main"
+
 [project.urls]
 Homepage = "https://github.com/GCheung55/SkewShift"
 Repository = "https://github.com/GCheung55/SkewShift"

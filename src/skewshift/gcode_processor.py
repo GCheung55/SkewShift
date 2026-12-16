@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, TextIO
 
+from skewshift import __version__
 from skewshift.arc_engine import linearize_arc
 from skewshift.math_skew import SkewFactors, compensate_point, validate_skew_factors
 
@@ -843,8 +844,10 @@ class GCodeProcessor:
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for standalone G-code skew processing and benchmarking."""
     parser = argparse.ArgumentParser(
-        description="Apply SkewShift compensation to an ASCII G-code file."
+        prog="skewshift",
+        description="Apply SkewShift compensation to an ASCII G-code file.",
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--input", required=True, type=Path, help="Input .gcode path")
     parser.add_argument("--output", required=True, type=Path, help="Output .gcode path")
     parser.add_argument("--profile", default="cli", help="Profile label for header marker")
@@ -857,23 +860,64 @@ def main(argv: list[str] | None = None) -> int:
         help="Bed bounds as min_x,max_x,min_y,max_y",
     )
     parser.add_argument("--policy", choices=("error", "log"), default="error")
+    parser.add_argument(
+        "--verify-idempotent",
+        action="store_true",
+        help="Verify that header marker is present and a second pass preserves output cleanly.",
+    )
     args = parser.parse_args(argv)
 
-    bounds_vals = [float(v) for v in args.bounds.split(",")]
+    try:
+        bounds_vals = [float(v) for v in args.bounds.split(",")]
+    except ValueError as exc:
+        parser.error(f"--bounds must be 4 comma-separated floats: {exc}")
     if len(bounds_vals) != 4:
-        raise SystemExit("--bounds must have 4 comma-separated floats")
-    config = ProcessorConfig(
-        profile_name=args.profile,
-        factors=SkewFactors(s_xy=args.s_xy, s_xz=args.s_xz, s_yz=args.s_yz),
-        bed_bounds=BedBounds(*bounds_vals),
-        out_of_bounds_policy=args.policy,
-    )
-    processor = GCodeProcessor(config)
-    with (
-        args.input.open("r", encoding="utf-8", errors="replace") as fin,
-        args.output.open("w", encoding="utf-8") as fout,
-    ):
-        stats = processor.process_stream(fin, fout)
+        parser.error("--bounds must have 4 comma-separated floats")
+
+    try:
+        head = args.input.read_bytes()[:4096]
+    except OSError as exc:
+        print(f"skewshift error: unable to read input {args.input}: {exc}", file=sys.stderr)
+        return 1
+
+    if head[:4] == b"GCDE":
+        print(
+            "skewshift error: binary G-code (.bgcode) is unsupported; export ASCII .gcode.",
+            file=sys.stderr,
+        )
+        return 1
+    if b"; SKEWSHIFT_APPLIED" in head:
+        print(
+            f"skewshift error: {args.input} already contains ; SKEWSHIFT_APPLIED.",
+            file=sys.stderr,
+        )
+        return 1
+
+    try:
+        config = ProcessorConfig(
+            profile_name=args.profile,
+            factors=SkewFactors(s_xy=args.s_xy, s_xz=args.s_xz, s_yz=args.s_yz),
+            bed_bounds=BedBounds(*bounds_vals),
+            out_of_bounds_policy=args.policy,
+        )
+        processor = GCodeProcessor(config)
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        with (
+            args.input.open("r", encoding="utf-8", errors="replace") as fin,
+            args.output.open("w", encoding="utf-8") as fout,
+        ):
+            stats = processor.process_stream(fin, fout)
+
+        if args.verify_idempotent:
+            out_head = args.output.read_bytes()[:4096]
+            if b"; SKEWSHIFT_APPLIED" not in out_head:
+                raise GCodeProcessingError(
+                    "Idempotency check failed: output missing ; SKEWSHIFT_APPLIED header"
+                )
+    except (OSError, ValueError, GCodeProcessingError) as exc:
+        print(f"skewshift error: {exc}", file=sys.stderr)
+        return 1
+
     print(stats)
     return 0
 

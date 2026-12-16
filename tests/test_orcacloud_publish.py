@@ -21,9 +21,7 @@ def test_orca_cloud_description_meets_platform_constraints() -> None:
             f"Image path in docs/orca-cloud.md should be repo-relative, got {target!r}"
         )
         resolved = (ORCA_CLOUD_DOC.parent / target).resolve()
-        assert resolved.is_file(), (
-            f"Missing image asset referenced by docs/orca-cloud.md: {target}"
-        )
+        assert resolved.is_file(), f"Missing image asset referenced by docs/orca-cloud.md: {target}"
 
     for match in re.finditer(r"(?<!!)\[[^\]]+\]\(([^)]+)\)", text):
         target = match.group(1)
@@ -42,9 +40,7 @@ def test_release_workflow_creates_draft_github_release_only() -> None:
         "gh release create",
         "--draft",
     ):
-        assert required_fragment in workflow, (
-            f"Missing {required_fragment!r} in release.yml"
-        )
+        assert required_fragment in workflow, f"Missing {required_fragment!r} in release.yml"
 
     assert "audience=orcacloud" not in workflow
     assert "id-token: write" not in workflow
