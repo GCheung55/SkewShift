@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
-from datetime import datetime, timezone
+import contextlib
 import json
 import math
 import os
-from pathlib import Path
 import tempfile
+from copy import deepcopy
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from skewshift.math_skew import (
@@ -37,7 +38,7 @@ class ProfileStoreError(Exception):
 
 
 def _utc_timestamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _empty_measurements() -> dict[str, dict[str, float | None]]:
@@ -72,9 +73,7 @@ def validate_profile_name(name: Any) -> str:
         raise ProfileStoreError("Profile name must be a string")
     trimmed = name.strip()
     if not (1 <= len(trimmed) <= 80):
-        raise ProfileStoreError(
-            "Profile name must be between 1 and 80 characters after trimming"
-        )
+        raise ProfileStoreError("Profile name must be between 1 and 80 characters after trimming")
     return trimmed
 
 
@@ -86,26 +85,16 @@ def validate_global_settings(settings: Any) -> dict[str, Any]:
     raw_tol = settings.get("arc_tolerance_mm", DEFAULT_GLOBAL_SETTINGS["arc_tolerance_mm"])
     tol = _require_finite_number(raw_tol, "arc_tolerance_mm")
     if not (0.001 <= tol <= 0.5):
-        raise ProfileStoreError(
-            f"arc_tolerance_mm={tol} must be between 0.001 and 0.5 mm"
-        )
+        raise ProfileStoreError(f"arc_tolerance_mm={tol} must be between 0.001 and 0.5 mm")
 
-    raw_min_seg = settings.get(
-        "arc_min_segment_mm", DEFAULT_GLOBAL_SETTINGS["arc_min_segment_mm"]
-    )
+    raw_min_seg = settings.get("arc_min_segment_mm", DEFAULT_GLOBAL_SETTINGS["arc_min_segment_mm"])
     min_seg = _require_finite_number(raw_min_seg, "arc_min_segment_mm")
     if not (0.01 <= min_seg <= 1.0):
-        raise ProfileStoreError(
-            f"arc_min_segment_mm={min_seg} must be between 0.01 and 1.0 mm"
-        )
+        raise ProfileStoreError(f"arc_min_segment_mm={min_seg} must be between 0.01 and 1.0 mm")
 
-    policy = settings.get(
-        "out_of_bounds_policy", DEFAULT_GLOBAL_SETTINGS["out_of_bounds_policy"]
-    )
+    policy = settings.get("out_of_bounds_policy", DEFAULT_GLOBAL_SETTINGS["out_of_bounds_policy"])
     if not isinstance(policy, str) or policy not in _OOB_POLICIES:
-        raise ProfileStoreError(
-            f"out_of_bounds_policy must be 'error' or 'log', got {policy!r}"
-        )
+        raise ProfileStoreError(f"out_of_bounds_policy must be 'error' or 'log', got {policy!r}")
 
     coexist = settings.get(
         "allow_firmware_skew_coexistence",
@@ -144,11 +133,7 @@ def _normalize_diagonal_plane(plane: str, raw_plane: Any) -> tuple[dict[str, flo
 
     ac = _require_finite_number(ac_raw, f"measurements.{plane}.ac")
     bd = _require_finite_number(bd_raw, f"measurements.{plane}.bd")
-    ad = (
-        _require_finite_number(ad_raw, f"measurements.{plane}.ad")
-        if ad_raw is not None
-        else None
-    )
+    ad = _require_finite_number(ad_raw, f"measurements.{plane}.ad") if ad_raw is not None else None
 
     try:
         factor = compute_skew_from_diagonals(ac, bd, ad)
@@ -182,9 +167,7 @@ def validate_and_normalize_profile(
         if not isinstance(raw_measurements, dict):
             raise ProfileStoreError("measurements must be a JSON object")
         for plane in _PLANES:
-            norm_plane, factor = _normalize_diagonal_plane(
-                plane, raw_measurements.get(plane)
-            )
+            norm_plane, factor = _normalize_diagonal_plane(plane, raw_measurements.get(plane))
             measurements[plane] = norm_plane
             factors_map[f"s_{plane}"] = factor
 
@@ -263,9 +246,7 @@ def _validate_store_payload(raw_data: Any) -> dict[str, Any]:
     for raw_name, raw_profile in raw_profiles.items():
         name = validate_profile_name(raw_name)
         if name in normalized_profiles:
-            raise ProfileStoreError(
-                f"Duplicate profile name after trimming: {name!r}"
-            )
+            raise ProfileStoreError(f"Duplicate profile name after trimming: {name!r}")
         normalized_profiles[name] = validate_and_normalize_profile(
             raw_profile, preserve_updated_at=True
         )
@@ -295,9 +276,7 @@ class ProfileStore:
         try:
             text = self.path.read_text(encoding="utf-8")
         except OSError as exc:
-            raise ProfileStoreError(
-                f"Failed to read {self.path}: {exc}"
-            ) from exc
+            raise ProfileStoreError(f"Failed to read {self.path}: {exc}") from exc
 
         try:
             raw_data = json.loads(text)
@@ -329,15 +308,11 @@ class ProfileStore:
             os.replace(tmp_path, self.path)
             tmp_path = None
         except OSError as exc:
-            raise ProfileStoreError(
-                f"Failed to write {self.path}: {exc}"
-            ) from exc
+            raise ProfileStoreError(f"Failed to write {self.path}: {exc}") from exc
         finally:
             if tmp_path is not None and tmp_path.exists():
-                try:
+                with contextlib.suppress(OSError):
                     tmp_path.unlink()
-                except OSError:
-                    pass
 
     def list_profile_names(self) -> list[str]:
         """Return sorted profile names from storage."""
@@ -369,13 +344,9 @@ class ProfileStore:
 
         if clean_prev is not None and clean_prev != clean_name:
             if clean_prev not in profiles:
-                raise ProfileStoreError(
-                    f"Cannot rename missing profile {clean_prev!r}"
-                )
+                raise ProfileStoreError(f"Cannot rename missing profile {clean_prev!r}")
             if clean_name in profiles:
-                raise ProfileStoreError(
-                    f"Profile {clean_name!r} already exists"
-                )
+                raise ProfileStoreError(f"Profile {clean_name!r} already exists")
             del profiles[clean_prev]
 
         profiles[clean_name] = validate_and_normalize_profile(profile)

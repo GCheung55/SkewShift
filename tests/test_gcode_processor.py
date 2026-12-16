@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import io
-from pathlib import Path
 import random
 import re
+from pathlib import Path
 
 import pytest
 
@@ -28,15 +28,16 @@ def _run(
     s_xy: float = 0.01,
     s_xz: float = 0.0,
     s_yz: float = 0.0,
-    bounds: BedBounds = BedBounds(0.0, 256.0, 0.0, 256.0),
+    bounds: BedBounds | None = None,
     policy: str = "error",
     allow_fw: bool = False,
     cancel_check=None,
 ) -> tuple[str, object]:
+    bed_bounds = bounds if bounds is not None else BedBounds(0.0, 256.0, 0.0, 256.0)
     cfg = ProcessorConfig(
         profile_name="test-printer",
         factors=SkewFactors(s_xy=s_xy, s_xz=s_xz, s_yz=s_yz),
-        bed_bounds=bounds,
+        bed_bounds=bed_bounds,
         out_of_bounds_policy=policy,  # type: ignore[arg-type]
         allow_firmware_skew_coexistence=allow_fw,
     )
@@ -77,47 +78,55 @@ def test_real_fixtures_isolation_marker_and_arc_removal(
         # ; SKEW_DISABLE line stays verbatim
         assert "G1 X130 Y130 E0.5" in out_lines
         # ; CHANGE_LAYER Z-only move with non-zero s_xz/s_yz must synthesize X/Y (stays active!)
-        z04_lines = [l for l in out_lines if "Z0.4" in l]
-        assert any("X" in l and "Y" in l for l in z04_lines)
+        z04_lines = [line for line in out_lines if "Z0.4" in line]
+        assert any("X" in line and "Y" in line for line in z04_lines)
         # Epilogue stays byte-identical
         assert "G1 X0 Y250 F12000" in out_lines
 
 
 def test_z_only_synthesis_in_g90_and_g91() -> None:
-    gcode = "\n".join(
-        [
-            "; LAYER_CHANGE",
-            "G90",
-            "M83",
-            "G1 X100 Y100 Z0.2 F6000",
-            "G1 Z10.2 F1200",
-            "G91",
-            "G1 Z10.0 F1200",
-            "; END_GCODE",
-        ]
-    ) + "\n"
+    gcode = (
+        "\n".join(
+            [
+                "; LAYER_CHANGE",
+                "G90",
+                "M83",
+                "G1 X100 Y100 Z0.2 F6000",
+                "G1 Z10.2 F1200",
+                "G91",
+                "G1 Z10.0 F1200",
+                "; END_GCODE",
+            ]
+        )
+        + "\n"
+    )
     out_txt, _ = _run(gcode, s_xy=0.0, s_xz=0.01, s_yz=-0.02)
     lines = out_txt.splitlines()
-    # G1 Z10.2 -> X shifted by -10.2*0.01 = -0.102 (99.8980), Y shifted by -10.2*(-0.02)=+0.204 (100.2040)
-    z10_line = next(l for l in lines if "Z10.2" in l)
+    # G1 Z10.2 -> X=-10.2*0.01=-0.102 (99.8980), Y=-10.2*(-0.02)=+0.204 (100.2040)
+    z10_line = next(line for line in lines if "Z10.2" in line)
     assert "X99.8980" in z10_line and "Y100.2040" in z10_line
     # Next G91 G1 Z10.0 -> relative delta dx' = -0.1000, dy' = +0.2000
-    rel_line = next(l for l in lines if "Z10 " in l or l.startswith("G1 X-0.1000 Y0.2000 Z10"))
+    rel_line = next(
+        line for line in lines if "Z10 " in line or line.startswith("G1 X-0.1000 Y0.2000 Z10")
+    )
     assert "X-0.1000" in rel_line and "Y0.2000" in rel_line
 
 
 def test_e_conservation_across_m83_and_m82_arcs() -> None:
     # M83 relative E sum
-    gcode_m83 = "\n".join(
-        [
-            "; LAYER_CHANGE",
-            "G90",
-            "M83",
-            "G1 X100 Y100 Z0.2",
-            "G2 X150 Y100 I25 J0 E3.14159",
-            "; END_GCODE",
-        ]
-    ) + "\n"
+    gcode_m83 = (
+        "\n".join(
+            [
+                "; LAYER_CHANGE",
+                "G90",
+                "M83",
+                "G1 X100 Y100 Z0.2",
+                "G2 X150 Y100 I25 J0 E3.14159",
+                "; END_GCODE",
+            ]
+        )
+        + "\n"
+    )
     out_m83, stats_m83 = _run(gcode_m83, s_xy=0.004)
     assert stats_m83.arcs_linearized == 1
     e_vals = [
@@ -130,39 +139,45 @@ def test_e_conservation_across_m83_and_m82_arcs() -> None:
     assert sum(e_vals) == pytest.approx(3.14159, abs=1e-5)
 
     # M82 absolute E ends at exact target E
-    gcode_m82 = "\n".join(
-        [
-            "; LAYER_CHANGE",
-            "G90",
-            "M82",
-            "G92 E10.0",
-            "G1 X100 Y100 Z0.2",
-            "G3 X150 Y100 I25 J0 E13.14159",
-            "; END_GCODE",
-        ]
-    ) + "\n"
+    gcode_m82 = (
+        "\n".join(
+            [
+                "; LAYER_CHANGE",
+                "G90",
+                "M82",
+                "G92 E10.0",
+                "G1 X100 Y100 Z0.2",
+                "G3 X150 Y100 I25 J0 E13.14159",
+                "; END_GCODE",
+            ]
+        )
+        + "\n"
+    )
     out_m82, _ = _run(gcode_m82, s_xy=0.004)
-    arc_lines = [l for l in out_m82.splitlines() if l.startswith("G1 ") and "E" in l]
+    arc_lines = [line for line in out_m82.splitlines() if line.startswith("G1 ") and "E" in line]
     last_e = [float(m.group(2)) for m in _PARAM_RE.finditer(arc_lines[-1]) if m.group(1) == "E"][-1]
     assert last_e == pytest.approx(13.14159, abs=1e-5)
 
 
 def test_lexical_edge_cases_and_g28_reset() -> None:
-    gcode = "\n".join(
-        [
-            "N10 G28 X Y*12",
-            "; LAYER_CHANGE",
-            "N20 g1x100y100z0.2 (inline paren) ; trailing note",
-            "N30 G28",
-            "N40 G91",
-            "N50 G1 X10 Y10",
-            "; END_GCODE",
-        ]
-    ) + "\n"
+    gcode = (
+        "\n".join(
+            [
+                "N10 G28 X Y*12",
+                "; LAYER_CHANGE",
+                "N20 g1x100y100z0.2 (inline paren) ; trailing note",
+                "N30 G28",
+                "N40 G91",
+                "N50 G1 X10 Y10",
+                "; END_GCODE",
+            ]
+        )
+        + "\n"
+    )
     out_txt, _ = _run(gcode, s_xy=0.01)
     lines = out_txt.splitlines()
     # After N20 (z=0.2, x=100, y=100, pivot=128): x' = 100 - (100-128)*0.01 = 100.28
-    assert any("X100.2800 Y100.0000" in l and "; trailing note" in l for l in lines)
+    assert any("X100.2800 Y100.0000" in line and "; trailing note" in line for line in lines)
     # After N30 G28, cursor is uninitialized so N50 G1 X10 Y10 emits verbatim
     assert "N50 G1 X10 Y10" in lines
 
@@ -174,7 +189,7 @@ def test_error_guardrails() -> None:
     with pytest.raises(GCodeProcessingError, match="G18"):
         _run("G18\n; LAYER_CHANGE\nG1 X10 Y10\nG2 X20 Z10 I5 K0\n")
 
-    with pytest.raises(GCodeProcessingError, match="G90.1"):
+    with pytest.raises(GCodeProcessingError, match=r"G90\.1"):
         _run("G90.1\n; LAYER_CHANGE\nG1 X10 Y10\n")
 
     with pytest.raises(GCodeProcessingError, match="G92 X/Y"):
@@ -228,7 +243,6 @@ def test_seeded_randomized_modal_and_region_sequence() -> None:
     bounds = BedBounds(0.0, 256.0, 0.0, 256.0)
     lines = ["G28", "G1 X10 Y10 F6000", "; EXECUTABLE_BLOCK_START", "; LAYER_CHANGE", "G90", "M83"]
     abs_xyz = True
-    paused = False
     x, y, z = 10.0, 10.0, 0.2
     lines.append("G1 X10 Y10 Z0.2")
 
@@ -271,7 +285,13 @@ def test_seeded_randomized_modal_and_region_sequence() -> None:
     lines.append("; EXECUTABLE_BLOCK_END")
     lines.append("G1 X0 Y250 F12000")
 
-    out_txt, stats = _run("\n".join(lines) + "\n", s_xy=factors.s_xy, s_xz=factors.s_xz, s_yz=factors.s_yz, bounds=bounds)
+    out_txt, stats = _run(
+        "\n".join(lines) + "\n",
+        s_xy=factors.s_xy,
+        s_xz=factors.s_xz,
+        s_yz=factors.s_yz,
+        bounds=bounds,
+    )
     assert stats.out_of_bounds is False
     out_lines = out_txt.splitlines()
     # Hard-stop lines inside toolchanges/epilogue must remain verbatim
@@ -281,7 +301,7 @@ def test_seeded_randomized_modal_and_region_sequence() -> None:
     # Final point check in G90 if last move was G90
     if abs_xyz:
         exp_x, exp_y, _ = compensate_point(x, y, z, bounds.center_xy, factors)
-        last_body_g1 = [l for l in out_lines if l.startswith("G1 ")][-2]
+        last_body_g1 = [line for line in out_lines if line.startswith("G1 ")][-2]
         assert f"X{exp_x:.4f}" in last_body_g1
         assert f"Y{exp_y:.4f}" in last_body_g1
 
@@ -324,7 +344,8 @@ def test_real_orcaslicer_bambu_and_unspaced_markers() -> None:
     assert stats.arcs_linearized == 1
     assert stats.out_of_bounds is False
     lines = out_txt.splitlines()
-    # Hard-stop moves inside start custom block, FLUSH_START..END, and end FEATURE: Custom must stay verbatim
+    # Hard-stop moves inside start custom block, FLUSH_START..END, and end FEATURE: Custom
+    # stay verbatim.
     assert lines.count("G1 X0 Y256 F12000") == 3
     assert "M1002 gcode_claim_action : 2" in lines
     assert "EXCLUDE_OBJECT_DEFINE NAME=Cylinder_G20" in lines

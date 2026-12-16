@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import re
+from pathlib import Path
+
 import pytest
 
 from skewshift.gcode_processor import BedBounds
 from skewshift.profile_store import PROFILES_FILENAME, ProfileStore
 from skewshift.skew_pipeline import (
     PIPELINE_NAME,
-    SkewShiftPipeline,
     parse_printable_area,
     render_config_ui_html,
 )
@@ -57,8 +57,9 @@ def _seed_profile(
 
 def test_plugin_registration_and_zero_permission_requests(tmp_path: Path) -> None:
     with install_orca_stub(tmp_path) as stub:
-        import skewshift
         import orca
+
+        import skewshift
 
         assert stub.plugin_class is skewshift.SkewShiftPlugin
         assert issubclass(skewshift.SkewShiftPlugin, orca.base)
@@ -77,9 +78,7 @@ def test_parse_printable_area_corner_center_and_invalid_formats() -> None:
     assert parse_printable_area(["0x0", "256x0", "256x256", "0x256"]) == BedBounds(
         0.0, 256.0, 0.0, 256.0
     )
-    assert parse_printable_area("0x0,256x0,256x256,0x256") == BedBounds(
-        0.0, 256.0, 0.0, 256.0
-    )
+    assert parse_printable_area("0x0,256x0,256x256,0x256") == BedBounds(0.0, 256.0, 0.0, 256.0)
     delta = parse_printable_area(["-110,-110", "110,-110", "110,110", "-110,110"])
     assert delta == BedBounds(-110.0, 110.0, -110.0, 110.0)
     assert delta.center_xy == (0.0, 0.0)
@@ -132,14 +131,20 @@ def test_skip_gates_and_missing_or_corrupt_profile_errors(tmp_path: Path) -> Non
 
         # Wrong slicing step skips cleanly.
         res_step = cap.execute(
-            SlicingPipelineContext(step=Step.posSlice, gcode_path=gcode, config_values={"printable_area": STANDARD_AREA})
+            SlicingPipelineContext(
+                step=Step.posSlice,
+                gcode_path=gcode,
+                config_values={"printable_area": STANDARD_AREA},
+            )
         )
         assert res_step.status == PluginResult.Skipped
 
         # Empty profile config skips cleanly.
         assert cap.save_config(json.dumps({"profile": ""}))
         res_empty = cap.execute(
-            SlicingPipelineContext(gcode_path=gcode, config_values={"printable_area": STANDARD_AREA})
+            SlicingPipelineContext(
+                gcode_path=gcode, config_values={"printable_area": STANDARD_AREA}
+            )
         )
         assert res_empty.status == PluginResult.Skipped
         assert "No SkewShift profile" in res_empty.message
@@ -148,7 +153,9 @@ def test_skip_gates_and_missing_or_corrupt_profile_errors(tmp_path: Path) -> Non
         assert cap.save_config(json.dumps({"profile": "ZeroSkew"}))
         before = gcode.read_text(encoding="utf-8")
         res_zero = cap.execute(
-            SlicingPipelineContext(gcode_path=gcode, config_values={"printable_area": STANDARD_AREA})
+            SlicingPipelineContext(
+                gcode_path=gcode, config_values={"printable_area": STANDARD_AREA}
+            )
         )
         assert res_zero.status == PluginResult.Skipped
         assert gcode.read_text(encoding="utf-8") == before
@@ -156,7 +163,9 @@ def test_skip_gates_and_missing_or_corrupt_profile_errors(tmp_path: Path) -> Non
         # Missing configured profile raises RecoverableError naming profile.
         assert cap.save_config(json.dumps({"profile": "DeletedPrinter"}))
         res_missing = cap.execute(
-            SlicingPipelineContext(gcode_path=gcode, config_values={"printable_area": STANDARD_AREA})
+            SlicingPipelineContext(
+                gcode_path=gcode, config_values={"printable_area": STANDARD_AREA}
+            )
         )
         assert res_missing.status == PluginResult.RecoverableError
         assert "DeletedPrinter" in res_missing.message
@@ -165,7 +174,9 @@ def test_skip_gates_and_missing_or_corrupt_profile_errors(tmp_path: Path) -> Non
         raw_corrupt = "{not-valid-json"
         (tmp_path / PROFILES_FILENAME).write_text(raw_corrupt, encoding="utf-8")
         res_corrupt = cap.execute(
-            SlicingPipelineContext(gcode_path=gcode, config_values={"printable_area": STANDARD_AREA})
+            SlicingPipelineContext(
+                gcode_path=gcode, config_values={"printable_area": STANDARD_AREA}
+            )
         )
         assert res_corrupt.status == PluginResult.RecoverableError
         assert (tmp_path / PROFILES_FILENAME).read_text(encoding="utf-8") == raw_corrupt
@@ -180,7 +191,9 @@ def test_bgcode_magic_triggers_recoverable_error(tmp_path: Path) -> None:
         cap = stub.get_capability(PIPELINE_NAME)
         cap.save_config(json.dumps({"profile": "X1C"}))
         res = cap.execute(
-            SlicingPipelineContext(gcode_path=bgcode, config_values={"printable_area": STANDARD_AREA})
+            SlicingPipelineContext(
+                gcode_path=bgcode, config_values={"printable_area": STANDARD_AREA}
+            )
         )
         assert res.status == PluginResult.RecoverableError
         assert "Binary G-code" in res.message
@@ -223,10 +236,10 @@ def test_pipeline_end_to_end_real_fixtures_and_large_idempotency(
 
         # Line 1 marker + verbatim preamble before first ; LAYER_CHANGE.
         in_body_start = next(
-            i for i, l in enumerate(input_lines) if l.startswith("; LAYER_CHANGE")
+            i for i, line in enumerate(input_lines) if line.startswith("; LAYER_CHANGE")
         )
         out_body_start = next(
-            i for i, l in enumerate(out_lines) if l.startswith("; LAYER_CHANGE")
+            i for i, line in enumerate(out_lines) if line.startswith("; LAYER_CHANGE")
         )
         assert out_lines[1:out_body_start] == input_lines[:in_body_start]
 
@@ -237,28 +250,30 @@ def test_pipeline_end_to_end_real_fixtures_and_large_idempotency(
             "; END_GCODE",
         )
         in_epi_start = next(
-            i for i, l in enumerate(input_lines) if l.startswith(epilogue_prefixes)
+            i for i, line in enumerate(input_lines) if line.startswith(epilogue_prefixes)
         )
         out_epi_start = next(
-            i for i, l in enumerate(out_lines) if l.startswith(epilogue_prefixes)
+            i for i, line in enumerate(out_lines) if line.startswith(epilogue_prefixes)
         )
         assert out_lines[out_epi_start:] == input_lines[in_epi_start:]
 
         # Verbatim AMS / CP TOOLCHANGE pause block in bambu_x1c.gcode.
         if fixture_name == "bambu_x1c.gcode":
             in_tc_start = next(
-                i for i, l in enumerate(input_lines) if l.startswith("; CP TOOLCHANGE START")
+                i for i, line in enumerate(input_lines) if line.startswith("; CP TOOLCHANGE START")
             )
             in_tc_end = next(
-                i for i, l in enumerate(input_lines) if l.startswith("; CP TOOLCHANGE END")
+                i for i, line in enumerate(input_lines) if line.startswith("; CP TOOLCHANGE END")
             )
             out_tc_start = next(
-                i for i, l in enumerate(out_lines) if l.startswith("; CP TOOLCHANGE START")
+                i for i, line in enumerate(out_lines) if line.startswith("; CP TOOLCHANGE START")
             )
             out_tc_end = next(
-                i for i, l in enumerate(out_lines) if l.startswith("; CP TOOLCHANGE END")
+                i for i, line in enumerate(out_lines) if line.startswith("; CP TOOLCHANGE END")
             )
-            assert out_lines[out_tc_start : out_tc_end + 1] == input_lines[in_tc_start : in_tc_end + 1]
+            assert (
+                out_lines[out_tc_start : out_tc_end + 1] == input_lines[in_tc_start : in_tc_end + 1]
+            )
 
         # Zero G2/G3 arcs may remain inside active printable BODY.
         for line in out_lines[out_body_start:out_epi_start]:
@@ -278,7 +293,8 @@ def test_center_origin_bed_pivots_around_zero(tmp_path: Path) -> None:
     _seed_profile(tmp_path, "Delta", s_xy=0.01)
     gcode = tmp_path / "delta.gcode"
     gcode.write_text(
-        "; EXECUTABLE_BLOCK_START\n; LAYER_CHANGE\nG1 X50 Y0 Z0.2 E1.0\nG1 X0 Y50 E1.0\n; EXECUTABLE_BLOCK_END\n",
+        "; EXECUTABLE_BLOCK_START\n; LAYER_CHANGE\n"
+        "G1 X50 Y0 Z0.2 E1.0\nG1 X0 Y50 E1.0\n; EXECUTABLE_BLOCK_END\n",
         encoding="utf-8",
     )
 
@@ -288,9 +304,7 @@ def test_center_origin_bed_pivots_around_zero(tmp_path: Path) -> None:
         res = cap.execute(
             SlicingPipelineContext(
                 gcode_path=gcode,
-                config_values={
-                    "printable_area": ["-110,-110", "110,-110", "110,110", "-110,110"]
-                },
+                config_values={"printable_area": ["-110,-110", "110,-110", "110,110", "-110,110"]},
             )
         )
         assert res.status == PluginResult.Success
@@ -443,5 +457,5 @@ def test_real_orcaslicer_bambu_export_pipeline(tmp_path: Path) -> None:
         assert out_lines[0].startswith('; SKEWSHIFT_APPLIED profile="Test-Printer"')
         assert out_lines.count("G1 X0 Y256 F12000") == 2
         assert not any(
-            l.split(";", 1)[0].strip().startswith(("G2 ", "G3 ")) for l in out_lines
+            line.split(";", 1)[0].strip().startswith(("G2 ", "G3 ")) for line in out_lines
         )

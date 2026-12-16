@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from importlib import resources
-from pathlib import Path
 import re
 import tomllib
+from importlib import resources
+from pathlib import Path
 
 import skewshift
 from skewshift._version import __version__ as version_attr

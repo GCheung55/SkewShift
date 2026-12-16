@@ -61,19 +61,21 @@ def test_sign_symmetry_and_angle_mode() -> None:
     assert s_neg == pytest.approx(-s_pos, abs=1e-12)
 
     assert compute_skew_from_angle(0.25) == pytest.approx(math.tan(math.radians(0.25)), abs=1e-12)
-    assert compute_skew_from_angle(-0.25) == pytest.approx(-compute_skew_from_angle(0.25), abs=1e-12)
+    assert compute_skew_from_angle(-0.25) == pytest.approx(
+        -compute_skew_from_angle(0.25), abs=1e-12
+    )
 
 
 @pytest.mark.parametrize(
     ("ac", "bd", "ad"),
     [
-        (10.0, 10.0, 10.0),      # AB^2 <= 0
-        (141.5, 14.15, 100.0),   # Typo -> > 5 deg / invalid
-        (200.0, 50.0, 100.0),    # > 5 deg
-        (141.5, 141.3, 0.0),     # non-positive AD
+        (10.0, 10.0, 10.0),  # AB^2 <= 0
+        (141.5, 14.15, 100.0),  # Typo -> > 5 deg / invalid
+        (200.0, 50.0, 100.0),  # > 5 deg
+        (141.5, 141.3, 0.0),  # non-positive AD
         (-141.5, 141.3, 100.0),  # negative AC
         (float("nan"), 141.3, 100.0),
-        (200.0, 1e-6, None),     # |cos(alpha)| ~ 1 / > 5 deg
+        (200.0, 1e-6, None),  # |cos(alpha)| ~ 1 / > 5 deg
     ],
 )
 def test_diagonal_rejections(ac: float, bd: float, ad: float | None) -> None:

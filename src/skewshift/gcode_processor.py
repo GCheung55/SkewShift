@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
 import math
-from pathlib import Path
 import re
 import sys
-from typing import Callable, Literal, TextIO
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal, TextIO
 
 from skewshift.arc_engine import linearize_arc
 from skewshift.math_skew import SkewFactors, compensate_point, validate_skew_factors
@@ -54,8 +55,7 @@ class BedBounds:
 
     def contains(self, x: float, y: float, eps: float = 1e-4) -> bool:
         return (
-            self.min_x - eps <= x <= self.max_x + eps
-            and self.min_y - eps <= y <= self.max_y + eps
+            self.min_x - eps <= x <= self.max_x + eps and self.min_y - eps <= y <= self.max_y + eps
         )
 
 
@@ -375,12 +375,12 @@ class GCodeProcessor:
                 and st.emitted_was_skewed
                 and st.emitted_x is not None
                 and st.emitted_y is not None
-            ):
-                if (
+                and (
                     abs(x_target - st.emitted_x) > _SYNTH_EPS
                     or abs(y_target - st.emitted_y) > _SYNTH_EPS
-                ):
-                    need_xy = True
+                )
+            ):
+                need_xy = True
 
             if not need_xy:
                 out_stream.write(raw_line)
@@ -417,10 +417,14 @@ class GCodeProcessor:
 
         dx_target = x_target - st.emitted_x
         dy_target = y_target - st.emitted_y
-        need_xy = has_x or has_y or (
-            has_z
-            and st.emitted_was_skewed
-            and (abs(dx_target) > _SYNTH_EPS or abs(dy_target) > _SYNTH_EPS)
+        need_xy = (
+            has_x
+            or has_y
+            or (
+                has_z
+                and st.emitted_was_skewed
+                and (abs(dx_target) > _SYNTH_EPS or abs(dy_target) > _SYNTH_EPS)
+            )
         )
         if not need_xy:
             out_stream.write(raw_line)
@@ -465,10 +469,7 @@ class GCodeProcessor:
 
         has_e = "E" in params
         e_start = st.e
-        if has_e:
-            e_delta = (params["E"] - e_start) if st.abs_e else params["E"]
-        else:
-            e_delta = 0.0
+        e_delta = (params["E"] - e_start if st.abs_e else params["E"]) if has_e else 0.0
 
         if st.x is None or st.y is None:
             if "X" in params and st.abs_xyz:
@@ -544,9 +545,7 @@ class GCodeProcessor:
         prev_z = z0
 
         for idx, (vx, vy, vz, cum_e) in enumerate(vertices):
-            x_comp, y_comp, _ = compensate_point(
-                vx, vy, vz, self._pivot, self.config.factors
-            )
+            x_comp, y_comp, _ = compensate_point(vx, vy, vz, self._pivot, self.config.factors)
             parts = ["G1"]
             if st.abs_xyz:
                 x_str = _fmt_xyz(x_comp)
@@ -640,7 +639,9 @@ class GCodeProcessor:
                 g_num = float(num_str)
                 if math.isclose(g_num, 20.0, abs_tol=1e-6):
                     raise GCodeProcessingError(f"Unsupported G20 (inches) on line {line_no}")
-                if math.isclose(g_num, 18.0, abs_tol=1e-6) or math.isclose(g_num, 19.0, abs_tol=1e-6):
+                if math.isclose(g_num, 18.0, abs_tol=1e-6) or math.isclose(
+                    g_num, 19.0, abs_tol=1e-6
+                ):
                     raise GCodeProcessingError(
                         f"Unsupported arc plane G{int(g_num)} on line {line_no}"
                     )
@@ -648,7 +649,9 @@ class GCodeProcessor:
                     raise GCodeProcessingError(
                         f"Unsupported absolute arc center mode G90.1 on line {line_no}"
                     )
-                if math.isclose(g_num, 91.1, abs_tol=1e-6) or math.isclose(g_num, 21.0, abs_tol=1e-6):
+                if math.isclose(g_num, 91.1, abs_tol=1e-6) or math.isclose(
+                    g_num, 21.0, abs_tol=1e-6
+                ):
                     continue
                 if math.isclose(g_num, 17.0, abs_tol=1e-6):
                     st.plane = "G17"
@@ -685,10 +688,17 @@ class GCodeProcessor:
                         st.in_toolchange = False
                         st.toolchange_mode = "none"
                     handled_special = True
-            else:
-                if motion_cmd in ("G0", "G1", "G2", "G3", "G92", "G28"):
-                    if letter in ("X", "Y", "Z", "E", "F", "I", "J", "R"):
-                        params[letter] = float(num_str)
+            elif motion_cmd in ("G0", "G1", "G2", "G3", "G92", "G28") and letter in (
+                "X",
+                "Y",
+                "Z",
+                "E",
+                "F",
+                "I",
+                "J",
+                "R",
+            ):
+                params[letter] = float(num_str)
 
         if motion_cmd is None:
             _ = handled_special
@@ -737,7 +747,9 @@ class GCodeProcessor:
             return
 
         if motion_cmd == "G28":
-            any_axis = any(axis in params or any(t[0] == axis for t in tokens) for axis in ("X", "Y", "Z"))
+            any_axis = any(
+                axis in params or any(t[0] == axis for t in tokens) for axis in ("X", "Y", "Z")
+            )
             if not any_axis:
                 st.x = st.y = st.z = None
                 st.emitted_x = st.emitted_y = st.emitted_z = None
@@ -774,9 +786,12 @@ class GCodeProcessor:
         st = _State()
         for line_no, raw_line in enumerate(in_stream, start=1):
             st.lines_total += 1
-            if cancel_check is not None and (line_no % _CANCEL_POLL_INTERVAL == 0):
-                if cancel_check():
-                    raise ProcessingCancelledError("Slicing cancelled during skew pass")
+            if (
+                cancel_check is not None
+                and (line_no % _CANCEL_POLL_INTERVAL == 0)
+                and cancel_check()
+            ):
+                raise ProcessingCancelledError("Slicing cancelled during skew pass")
 
             # Fast path for empty or pure comment lines that are not region markers.
             stripped = raw_line.lstrip()
@@ -827,7 +842,9 @@ class GCodeProcessor:
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for standalone G-code skew processing and benchmarking."""
-    parser = argparse.ArgumentParser(description="Apply SkewShift compensation to an ASCII G-code file.")
+    parser = argparse.ArgumentParser(
+        description="Apply SkewShift compensation to an ASCII G-code file."
+    )
     parser.add_argument("--input", required=True, type=Path, help="Input .gcode path")
     parser.add_argument("--output", required=True, type=Path, help="Output .gcode path")
     parser.add_argument("--profile", default="cli", help="Profile label for header marker")

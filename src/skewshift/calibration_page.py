@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
-from importlib import resources
+import contextlib
 import os
-from pathlib import Path
 import tempfile
-from typing import Any
-
-try:
-    import orca
-except ModuleNotFoundError:  # pragma: no cover - outside OrcaSlicer runtime
-    orca = None  # type: ignore[assignment]
+from importlib import resources
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from skewshift.profile_store import ProfileStore, ProfileStoreError
+
+orca: Any = None
+try:
+    import orca as _orca
+
+    orca = _orca
+except ModuleNotFoundError:  # pragma: no cover - outside OrcaSlicer runtime
+    orca = None
 
 PAGE_NAME: str = "SkewShift"
 CALIBRATION_STL_DIRNAME: str = "calibration_stls"
@@ -23,9 +27,12 @@ CALIBRATION_STL_FILES: dict[str, str] = {
     "yz": "calibration_yz_100mm.stl",
 }
 
-_PagesCapabilityBase = (
-    orca.pages.PagesPluginCapabilityBase if orca is not None else object
-)
+if TYPE_CHECKING:
+
+    class _PagesCapabilityBase:
+        def post_message(self, message: dict[str, Any]) -> None: ...
+else:
+    _PagesCapabilityBase = orca.pages.PagesPluginCapabilityBase if orca is not None else object
 
 
 def _infer_error_field(message: str) -> str | None:
@@ -66,24 +73,18 @@ def _write_bytes_atomic(dest: Path, payload: bytes) -> None:
         tmp_path = None
     finally:
         if tmp_path is not None and tmp_path.exists():
-            try:
+            with contextlib.suppress(OSError):
                 tmp_path.unlink()
-            except OSError:
-                pass
 
 
-class SkewShiftPage(_PagesCapabilityBase):  # type: ignore[misc]
+class SkewShiftPage(_PagesCapabilityBase):
     """Top-level `SkewShift` tab in OrcaSlicer for skew profiles and calibration STLs."""
 
     def get_name(self) -> str:
         return PAGE_NAME
 
     def get_ui(self) -> str:
-        return (
-            resources.files("skewshift")
-            .joinpath("ui", "page.html")
-            .read_text(encoding="utf-8")
-        )
+        return resources.files("skewshift").joinpath("ui", "page.html").read_text(encoding="utf-8")
 
     def _storage_dir(self) -> Path:
         return Path(orca.host.plugin.storage())

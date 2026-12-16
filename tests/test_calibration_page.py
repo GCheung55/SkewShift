@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from importlib import resources
 import math
-from pathlib import Path
 import struct
-import pytest
+from importlib import resources
+from pathlib import Path
 
 from skewshift.calibration_page import CALIBRATION_STL_FILES, PAGE_NAME
 from skewshift.profile_store import PROFILES_FILENAME, ProfileStore
@@ -14,7 +13,9 @@ from skewshift.skew_pipeline import PIPELINE_NAME
 from tests.fakes.orca_stub import install_orca_stub
 
 
-def _parse_and_validate_binary_stl(raw: bytes) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+def _parse_and_validate_binary_stl(
+    raw: bytes,
+) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
     assert len(raw) >= 84
     header = raw[:80]
     assert not header.startswith(b"solid "), "Binary STL header must not start with 'solid '"
@@ -58,6 +59,7 @@ def _parse_and_validate_binary_stl(raw: bytes) -> tuple[tuple[float, float, floa
 def test_dual_capability_registration_and_page_html(tmp_path: Path) -> None:
     with install_orca_stub(tmp_path) as stub:
         import orca
+
         import skewshift
 
         assert stub.permission_requests == []

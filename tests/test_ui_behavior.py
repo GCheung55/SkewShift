@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import math
 import os
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 import pytest
 
@@ -15,9 +16,7 @@ from skewshift.skew_pipeline import render_config_ui_html
 pytestmark = pytest.mark.ui
 
 _LOCAL_URL = "https://skewshift.local/index.html"
-_DEFAULT_PAGE_HTML = (
-    Path(__file__).resolve().parents[1] / "src" / "skewshift" / "ui" / "page.html"
-)
+_DEFAULT_PAGE_HTML = Path(__file__).resolve().parents[1] / "src" / "skewshift" / "ui" / "page.html"
 
 
 def _calibration_page_path() -> Path:
@@ -138,10 +137,7 @@ def test_config_ui_hydrates_string_config_and_reports_save_failure(
     ui_page.select_option("#profileSelect", "Alpha")
     ui_page.click("#saveButton")
     assert ui_page.evaluate("window.__savedCalls") == [{"profile": "Alpha"}]
-    assert (
-        ui_page.locator("#statusText").text_content()
-        == "Failed to save configuration."
-    )
+    assert ui_page.locator("#statusText").text_content() == "Failed to save configuration."
 
     # Failed save must keep "Beta" as saved baseline.
     ui_page.select_option("#profileSelect", "Beta")
@@ -354,7 +350,7 @@ def test_calibration_page_ready_sync_live_preview_and_crud(ui_page: Any) -> None
     assert last_msg["profile"]["input_mode"] == "diagonal"
     assert math.isclose(last_msg["profile"]["measurements"]["xy"]["ac"], 141.52)
 
-    # Inline two-click Delete -> Cancel leaves profile untouched; Delete -> Confirm posts delete_profile
+    # Inline Delete -> Cancel leaves profile untouched; Delete -> Confirm posts delete_profile
     ui_page.click('#profileList button:has-text("Delete")')
     ui_page.click('#profileList button:has-text("Cancel")')
     assert ui_page.evaluate("window.__bridgeLog.at(-1)")["type"] == "save_profile"
@@ -383,9 +379,7 @@ def test_calibration_page_ready_sync_live_preview_and_crud(ui_page: Any) -> None
 
     # Export STLs and copy path
     ui_page.click("#exportStlsBtn")
-    assert ui_page.evaluate("window.__bridgeLog.at(-1)") == {
-        "type": "export_calibration_stls"
-    }
+    assert ui_page.evaluate("window.__bridgeLog.at(-1)") == {"type": "export_calibration_stls"}
     ui_page.evaluate(
         """() => window.__deliver({
           type: "calibration_stls_ready",

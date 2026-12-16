@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
+
 import pytest
 
 from skewshift.profile_store import (
@@ -93,7 +94,9 @@ def test_rename_and_delete_profiles(tmp_path: Path) -> None:
     with pytest.raises(ProfileStoreError, match="already exists"):
         store.upsert_profile("OtherName", _diag_profile(), previous_name="OldName")
 
-    store.upsert_profile("RenamedName", _diag_profile(ac=141.6, bd=141.2, ad=None), previous_name="OldName")
+    store.upsert_profile(
+        "RenamedName", _diag_profile(ac=141.6, bd=141.2, ad=None), previous_name="OldName"
+    )
     assert store.get_profile("OldName") is None
     assert store.get_profile("RenamedName") is not None
 
@@ -145,10 +148,22 @@ def test_save_global_settings_and_validation_rejections(tmp_path: Path) -> None:
     "raw_payload",
     [
         "{broken json...",
-        json.dumps({"schema_version": 2, "global_settings": DEFAULT_GLOBAL_SETTINGS, "profiles": {}}),
-        json.dumps({"schema_version": "1", "global_settings": DEFAULT_GLOBAL_SETTINGS, "profiles": {}}),
-        json.dumps({"schema_version": True, "global_settings": DEFAULT_GLOBAL_SETTINGS, "profiles": {}}),
-        json.dumps({"schema_version": 1, "global_settings": {"out_of_bounds_policy": "clamp"}, "profiles": {}}),
+        json.dumps(
+            {"schema_version": 2, "global_settings": DEFAULT_GLOBAL_SETTINGS, "profiles": {}}
+        ),
+        json.dumps(
+            {"schema_version": "1", "global_settings": DEFAULT_GLOBAL_SETTINGS, "profiles": {}}
+        ),
+        json.dumps(
+            {"schema_version": True, "global_settings": DEFAULT_GLOBAL_SETTINGS, "profiles": {}}
+        ),
+        json.dumps(
+            {
+                "schema_version": 1,
+                "global_settings": {"out_of_bounds_policy": "clamp"},
+                "profiles": {},
+            }
+        ),
     ],
 )
 def test_corrupt_or_unsupported_schema_is_preserved_without_overwrite(
