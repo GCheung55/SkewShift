@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from skewshift._version import __version__
 
+orca: Any = None
 try:
-    import orca
+    import orca as _orca
+
+    orca = _orca
 except ModuleNotFoundError:  # pragma: no cover - standalone CLI/library use
-    orca = None  # type: ignore[assignment]
+    orca = None
 
 if orca is not None:
     from skewshift.calibration_page import SkewShiftPage
@@ -21,6 +26,6 @@ if orca is not None:
             orca.register_capability(SkewShiftPage)
             orca.register_capability(SkewShiftPipeline)
 
-    __all__ = ["__version__", "SkewShiftPlugin", "SkewShiftPage", "SkewShiftPipeline"]
+    __all__ = ["SkewShiftPage", "SkewShiftPipeline", "SkewShiftPlugin", "__version__"]
 else:
     __all__ = ["__version__"]

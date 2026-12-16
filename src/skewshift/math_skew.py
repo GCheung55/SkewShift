@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 
 MAX_SKEW_DEG: float = 5.0
 MAX_SKEW_TANGENT: float = math.tan(math.radians(MAX_SKEW_DEG))
@@ -53,22 +53,19 @@ def compute_skew_from_diagonals(
         ad_val = _require_positive_finite(ad, "ad")
         ab_sq = 0.5 * (ac_sq + bd_sq) - ad_val * ad_val
         if ab_sq <= 0.0:
-            raise ValueError(
-                "Invalid diagonal measurements: (AC^2 + BD^2)/2 - AD^2 must be > 0"
-            )
+            raise ValueError("Invalid diagonal measurements: (AC^2 + BD^2)/2 - AD^2 must be > 0")
         ab_val = math.sqrt(ab_sq)
         cos_alpha = (ac_sq - bd_sq) / (4.0 * ab_val * ad_val)
 
     if abs(cos_alpha) >= 1.0:
-        raise ValueError(
-            f"Impossible calibration geometry: |cos(alpha)|={abs(cos_alpha):.6f} >= 1"
-        )
+        raise ValueError(f"Impossible calibration geometry: |cos(alpha)|={abs(cos_alpha):.6f} >= 1")
 
     skew = cos_alpha / math.sqrt(1.0 - cos_alpha * cos_alpha)
     if abs(skew) > MAX_SKEW_TANGENT:
         angle_deg = math.degrees(math.atan(abs(skew)))
         raise ValueError(
-            f"Computed skew angle {angle_deg:.3f} deg exceeds maximum allowed {MAX_SKEW_DEG:.1f} deg"
+            f"Computed skew angle {angle_deg:.3f} deg exceeds maximum allowed "
+            f"{MAX_SKEW_DEG:.1f} deg"
         )
     return skew
 

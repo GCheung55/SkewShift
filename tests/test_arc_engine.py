@@ -118,7 +118,7 @@ def test_full_circle_ij_and_micro_arc_guard() -> None:
         min_segment_mm=0.05,
     )
     assert len(full_cw) >= 30
-    # Circle centered at (10, 10) with R=10 (~0.89 mm chord length) passes within half a chord of (0, 10)
+    # Circle centered at (10, 10) with R=10 (~0.89 mm chord) passes within half a chord of (0, 10)
     assert min(math.hypot(vx - 0.0, vy - 10.0) for vx, vy, _, _ in full_cw) <= 0.5
     # CW from angle 0 moves toward -Y first
     assert full_cw[0][1] < 10.0

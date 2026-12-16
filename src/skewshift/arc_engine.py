@@ -77,9 +77,7 @@ def _resolve_center_r(
     r_abs = abs(radius_r)
     half_chord = 0.5 * chord
     if r_abs < half_chord - _ROUNDING_CHORD_TOL:
-        raise ValueError(
-            f"Impossible R-format arc: |R|={r_abs:.6f} < chord/2={half_chord:.6f}"
-        )
+        raise ValueError(f"Impossible R-format arc: |R|={r_abs:.6f} < chord/2={half_chord:.6f}")
 
     h = 0.0 if r_abs <= half_chord else math.sqrt(r_abs * r_abs - half_chord * half_chord)
     mx = 0.5 * (x0 + x1)

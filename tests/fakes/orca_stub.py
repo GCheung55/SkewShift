@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import importlib
+import json
+import sys
+import types
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum, auto
-import importlib
-import json
 from pathlib import Path
-import sys
-import types
-from typing import Any, Callable, Iterator
+from typing import Any
 
 
 class PluginType(Enum):
@@ -49,9 +50,7 @@ class ExecutionResult:
         return cls(status=PluginResult.Skipped, message=message, data="")
 
     @classmethod
-    def failure(
-        cls, status: PluginResult, message: str, data: str = ""
-    ) -> ExecutionResult:
+    def failure(cls, status: PluginResult, message: str, data: str = "") -> ExecutionResult:
         return cls(status=status, message=message, data=data)
 
 
@@ -180,9 +179,7 @@ class _WorkerUiGuard:
     """Raises immediately if a worker-thread capability touches `orca.host.ui`."""
 
     def __getattr__(self, attr: str) -> Any:
-        raise AssertionError(
-            f"Worker thread attempted forbidden access to orca.host.ui.{attr}"
-        )
+        raise AssertionError(f"Worker thread attempted forbidden access to orca.host.ui.{attr}")
 
 
 class OrcaStub:
@@ -221,9 +218,7 @@ class OrcaStub:
             instance = cls()
             cap_name = instance.get_name()
             if not isinstance(cap_name, str) or not cap_name or ";" in cap_name:
-                raise ValueError(
-                    f"Capability name {cap_name!r} must be non-empty without ';'"
-                )
+                raise ValueError(f"Capability name {cap_name!r} must be non-empty without ';'")
             identity = (instance.get_type(), cap_name)
             if identity in stub._seen_identities:
                 raise ValueError(f"Duplicate capability identity {identity!r}")

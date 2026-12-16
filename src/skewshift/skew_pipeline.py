@@ -5,14 +5,9 @@ from __future__ import annotations
 import json
 import math
 import os
-from pathlib import Path
 import sys
-from typing import Any
-
-try:
-    import orca
-except ModuleNotFoundError:  # pragma: no cover - outside OrcaSlicer runtime
-    orca = None  # type: ignore[assignment]
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from skewshift.gcode_processor import (
     BedBounds,
@@ -24,14 +19,27 @@ from skewshift.gcode_processor import (
 from skewshift.math_skew import SkewFactors, validate_skew_factors
 from skewshift.profile_store import ProfileStore, ProfileStoreError
 
+orca: Any = None
+try:
+    import orca as _orca
+
+    orca = _orca
+except ModuleNotFoundError:  # pragma: no cover - outside OrcaSlicer runtime
+    orca = None
+
 PIPELINE_NAME: str = "SkewShift Post-Processor"
 PREFLIGHT_HEAD_BYTES: int = 4096
 BGCODE_MAGIC: bytes = b"GCDE"
 APPLIED_MARKER: bytes = b"; SKEWSHIFT_APPLIED"
 
-_SlicingPipelineBase = (
-    orca.slicing.SlicingPipelineCapabilityBase if orca is not None else object
-)
+if TYPE_CHECKING:
+
+    class _SlicingPipelineBase:
+        def get_config(self) -> str | None: ...
+else:
+    _SlicingPipelineBase = (
+        orca.slicing.SlicingPipelineCapabilityBase if orca is not None else object
+    )
 
 
 def _safe_json_for_script(payload: Any) -> str:
@@ -60,12 +68,12 @@ def _parse_point_item(item: Any) -> tuple[float, float]:
         x_val = float(parts[0].strip())
         y_val = float(parts[1].strip())
     elif isinstance(item, (tuple, list)):
-        if len(parts := item) != 2:
+        if len(item) != 2:
             raise ValueError(f"Expected 2-element point sequence, got {item!r}")
-        if isinstance(parts[0], bool) or isinstance(parts[1], bool):
+        if isinstance(item[0], bool) or isinstance(item[1], bool):
             raise ValueError(f"Boolean value is not a valid coordinate: {item!r}")
-        x_val = float(parts[0])
-        y_val = float(parts[1])
+        x_val = float(item[0])
+        y_val = float(item[1])
     elif hasattr(item, "x") and hasattr(item, "y"):
         x_val = float(item.x)
         y_val = float(item.y)
@@ -95,16 +103,11 @@ def parse_printable_area(raw_area: Any) -> BedBounds:
             if items and all(("x" not in tok.lower() and "," not in tok) for tok in items):
                 if len(items) % 2 != 0:
                     raise ValueError(f"Odd coordinate count in printable_area: {raw_area!r}")
-                items = [
-                    (float(items[i]), float(items[i + 1]))
-                    for i in range(0, len(items), 2)
-                ]
+                items = [(float(items[i]), float(items[i + 1])) for i in range(0, len(items), 2)]
     elif isinstance(raw_area, (list, tuple)):
         items = list(raw_area)
     else:
-        raise ValueError(
-            f"Unsupported type for 'printable_area': {type(raw_area).__name__}"
-        )
+        raise ValueError(f"Unsupported type for 'printable_area': {type(raw_area).__name__}")
 
     if len(items) < 3:
         raise ValueError(
@@ -360,7 +363,7 @@ def _unlink_silent(path: Path) -> None:
         pass
 
 
-class SkewShiftPipeline(_SlicingPipelineBase):  # type: ignore[misc]
+class SkewShiftPipeline(_SlicingPipelineBase):
     """Slicing-pipeline capability that compensates G-code skew on export."""
 
     def get_name(self) -> str:
@@ -449,13 +452,12 @@ class SkewShiftPipeline(_SlicingPipelineBase):  # type: ignore[misc]
             with gcode_path.open("rb") as head_file:
                 head = head_file.read(PREFLIGHT_HEAD_BYTES)
         except OSError as exc:
-            return self._recoverable_error(
-                f"Unable to read G-code file {gcode_path}: {exc}"
-            )
+            return self._recoverable_error(f"Unable to read G-code file {gcode_path}: {exc}")
 
         if head[:4] == BGCODE_MAGIC:
             return self._recoverable_error(
-                "Binary G-code (.bgcode) is enabled; disable binary G-code in printer settings to use SkewShift compensation."
+                "Binary G-code (.bgcode) is enabled; disable binary G-code in printer settings "
+                "to use SkewShift compensation."
             )
         if APPLIED_MARKER in head:
             return orca.ExecutionResult.skipped("Already skew-compensated")
@@ -477,9 +479,7 @@ class SkewShiftPipeline(_SlicingPipelineBase):  # type: ignore[misc]
             arc_tolerance_mm=float(settings["arc_tolerance_mm"]),
             arc_min_segment_mm=float(settings["arc_min_segment_mm"]),
             out_of_bounds_policy=settings["out_of_bounds_policy"],
-            allow_firmware_skew_coexistence=bool(
-                settings["allow_firmware_skew_coexistence"]
-            ),
+            allow_firmware_skew_coexistence=bool(settings["allow_firmware_skew_coexistence"]),
         )
         processor = GCodeProcessor(processor_cfg)
 
