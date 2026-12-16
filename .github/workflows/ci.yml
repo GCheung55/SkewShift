@@ -94,7 +94,7 @@ jobs:
 
       - name: Run pytest with coverage
         if: steps.pkg.outputs.has_pyproject == 'true'
-        run: pytest --cov=skewshift --cov-report=term-missing --cov-report=xml:coverage.xml
+        run: pytest -m "not ui" --cov=skewshift --cov-report=term-missing --cov-report=xml:coverage.xml
 
       - name: Upload coverage to Codecov
         if: steps.pkg.outputs.has_pyproject == 'true'
@@ -140,3 +140,22 @@ jobs:
 
           print(f"Wheel OK: {whl_path}")
           PY
+
+  ui-browser-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install package with dev and ui dependencies
+        run: python -m pip install --upgrade pip && pip install -e ".[dev,ui]"
+
+      - name: Install Playwright Chromium
+        run: python -m playwright install --with-deps chromium
+
+      - name: Run Playwright UI behavior tests
+        run: pytest -m ui -v
