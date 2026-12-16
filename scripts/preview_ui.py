@@ -1,0 +1,356 @@
+"""Open SkewShift's offline UIs in a local browser with a mock Orca bridge."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import tempfile
+import webbrowser
+from collections.abc import Sequence
+from importlib import resources
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+_SRC_DIR = str(REPO_ROOT / "src")
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+
+from skewshift.profile_store import default_store_data  # noqa: E402
+from skewshift.skew_pipeline import (  # noqa: E402
+    _safe_json_for_script,
+    render_config_ui_html,
+)
+
+_THEME_CSS = {
+    "light": """
+  :root, html[data-orca-theme="light"] {
+    color-scheme: light;
+    --orca-bg: #ffffff;
+    --orca-fg: #18181b;
+    --orca-border: #d4d4d8;
+    --orca-muted: #71717a;
+    --orca-accent: #0078d4;
+    --orca-accent-fg: #ffffff;
+  }
+""",
+    "dark": """
+  :root, html[data-orca-theme="dark"] {
+    color-scheme: dark;
+    --orca-bg: #1e1e20;
+    --orca-fg: #f4f4f5;
+    --orca-border: #3f3f46;
+    --orca-muted: #a1a1aa;
+    --orca-accent: #2b88d8;
+    --orca-accent-fg: #ffffff;
+  }
+""",
+}
+
+
+def default_demo_store() -> dict[str, Any]:
+    """Return realistic sample store data for local UI previewing."""
+    data = default_store_data()
+    data["profiles"] = {
+        "X1C-Demo": {
+            "input_mode": "diagonal",
+            "measurements": {
+                "xy": {"ac": 141.52, "bd": 141.32, "ad": 100.0},
+                "xz": {"ac": None, "bd": None, "ad": None},
+                "yz": {"ac": None, "bd": None, "ad": None},
+            },
+            "angles_deg": {"xy": None, "xz": None, "yz": None},
+            "factors": {"s_xy": 0.001414, "s_xz": 0.0, "s_yz": 0.0},
+            "updated_at": "2026-12-16T00:00:00Z",
+        },
+        "Voron-2.4": {
+            "input_mode": "angle",
+            "measurements": {
+                "xy": {"ac": None, "bd": None, "ad": None},
+                "xz": {"ac": None, "bd": None, "ad": None},
+                "yz": {"ac": None, "bd": None, "ad": None},
+            },
+            "angles_deg": {"xy": 0.12, "xz": -0.05, "yz": 0.0},
+            "factors": {"s_xy": 0.002094, "s_xz": -0.000873, "s_yz": 0.0},
+            "updated_at": "2026-12-16T00:00:00Z",
+        },
+    }
+    return data
+
+
+def load_preview_profiles(raw_arg: str) -> dict[str, Any]:
+    """Load preview store/profiles from a JSON file path or inline JSON object string."""
+    candidate = Path(raw_arg)
+    is_file = False
+    if not raw_arg.lstrip().startswith("{"):
+        try:
+            is_file = candidate.is_file()
+        except OSError:
+            is_file = False
+
+    if is_file:
+        text = candidate.read_text(encoding="utf-8-sig")
+        try:
+            decoded = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid JSON in profiles file {candidate}: {exc}") from exc
+    else:
+        try:
+            decoded = json.loads(raw_arg)
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"--profiles value {raw_arg!r} is neither an existing file nor valid JSON: {exc}"
+            ) from exc
+
+    if not isinstance(decoded, dict):
+        raise ValueError("Preview --profiles JSON must be a top-level object")
+
+    if "profiles" in decoded and isinstance(decoded["profiles"], dict):
+        store = default_store_data()
+        if isinstance(decoded.get("global_settings"), dict):
+            store["global_settings"].update(decoded["global_settings"])
+        store["profiles"] = dict(decoded["profiles"])
+        return store
+
+    store = default_store_data()
+    store["profiles"] = decoded
+    return store
+
+
+def _build_mock_bridge_script(
+    *,
+    view: str,
+    store_data: dict[str, Any],
+    selected: str,
+) -> str:
+    store_json = _safe_json_for_script(store_data)
+    selected_json = _safe_json_for_script(selected)
+
+    if view == "config":
+        return f"""<script>
+(() => {{
+  let configState = {{ profile: {selected_json} }};
+  window.orca = {{
+    getConfig: () => JSON.stringify(configState),
+    saveConfig: (cfg) => {{
+      configState = typeof cfg === "string" ? JSON.parse(cfg) : cfg;
+      window.__previewSavedConfig = configState;
+      return true;
+    }},
+  }};
+}})();
+</script>
+"""
+
+    return f"""<script>
+(() => {{
+  const store = {store_json};
+  let listeners = [];
+  let stlPaths = null;
+
+  function emit(msg) {{
+    for (const cb of listeners) {{
+      cb(msg);
+    }}
+  }}
+
+  function syncState() {{
+    emit({{
+      type: "state_sync",
+      global_settings: store.global_settings,
+      profiles: store.profiles,
+      stl_paths: stlPaths,
+    }});
+  }}
+
+  window.orca = {{
+    onMessage: (cb) => {{
+      if (typeof cb === "function") {{
+        listeners.push(cb);
+      }}
+    }},
+    postMessage: (msg) => {{
+      if (!msg || typeof msg !== "object") {{
+        return;
+      }}
+      if (msg.type === "ready") {{
+        setTimeout(syncState, 0);
+        return;
+      }}
+      if (msg.type === "save_profile") {{
+        const name = String(msg.name || "").trim();
+        if (!name) {{
+          emit({{ type: "error", code: "validation_error", message: "Profile name is required." }});
+          return;
+        }}
+        if (msg.previous_name && msg.previous_name !== name) {{
+          delete store.profiles[msg.previous_name];
+        }}
+        store.profiles[name] = Object.assign({{}}, msg.profile || {{}}, {{
+          updated_at: new Date().toISOString(),
+        }});
+        syncState();
+        return;
+      }}
+      if (msg.type === "delete_profile") {{
+        delete store.profiles[String(msg.name || "")];
+        syncState();
+        return;
+      }}
+      if (msg.type === "save_global_settings") {{
+        store.global_settings = Object.assign(
+          {{}},
+          store.global_settings,
+          msg.global_settings || {{}}
+        );
+        syncState();
+        return;
+      }}
+      if (msg.type === "export_calibration_stls") {{
+        stlPaths = {{
+          xy: "/tmp/skewshift_preview/calibration_xy_100mm.stl",
+          xz: "/tmp/skewshift_preview/calibration_xz_100mm.stl",
+          yz: "/tmp/skewshift_preview/calibration_yz_100mm.stl",
+        }};
+        emit({{ type: "calibration_stls_ready", stl_paths: stlPaths }});
+      }}
+    }},
+  }};
+}})();
+</script>
+"""
+
+
+def build_preview_html(
+    *,
+    view: str = "page",
+    theme: str | None = None,
+    store_data: dict[str, Any] | None = None,
+    selected: str = "",
+) -> str:
+    """Render SkewShift's config dialog or calibration tab with an offline mock bridge."""
+    active_store = store_data if store_data is not None else default_demo_store()
+    profiles = active_store.get("profiles", {})
+    profile_names = sorted(str(name) for name in profiles)
+
+    if view == "config":
+        html = render_config_ui_html(profile_names)
+    elif view == "page":
+        html = resources.files("skewshift").joinpath("ui", "page.html").read_text(encoding="utf-8")
+    else:
+        raise ValueError(f"Unsupported --view value: {view!r}")
+
+    if theme in ("light", "dark"):
+        target_tag = '<html lang="en">'
+        if target_tag not in html:
+            raise RuntimeError('UI template missing expected <html lang="en"> root tag')
+        html = html.replace(target_tag, f'<html lang="en" data-orca-theme="{theme}">', 1)
+        style_close = "</style>"
+        if style_close not in html:
+            raise RuntimeError("UI template missing </style> tag")
+        html = html.replace(style_close, _THEME_CSS[theme] + style_close, 1)
+
+    head_close = "</head>"
+    if head_close not in html:
+        raise RuntimeError("UI template missing </head> closing tag")
+
+    bridge_script = _build_mock_bridge_script(
+        view=view,
+        store_data=active_store,
+        selected=selected,
+    )
+    return html.replace(head_close, bridge_script + head_close, 1)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build argument parser for `scripts/preview_ui.py`."""
+    parser = argparse.ArgumentParser(
+        prog="scripts/preview_ui.py",
+        description="Render SkewShift's offline HTML UIs and open them in a local browser.",
+    )
+    parser.add_argument(
+        "--view",
+        choices=("config", "page"),
+        default="page",
+        help="UI view to preview: Post-Processor config dialog or SkewShift tab (default: page).",
+    )
+    parser.add_argument(
+        "--theme",
+        choices=("light", "dark"),
+        default=None,
+        help="Optional theme override (default follows browser/OS color scheme).",
+    )
+    parser.add_argument(
+        "--profiles",
+        dest="profiles_spec",
+        default=None,
+        help="Optional JSON file path or inline JSON object for pre-seeded mock profiles.",
+    )
+    parser.add_argument(
+        "--selected",
+        default="",
+        help="Optional initially selected profile name for the config dialog preview.",
+    )
+    parser.add_argument(
+        "--out",
+        dest="out_path",
+        default=None,
+        help="Optional output HTML path (default creates a temporary .html file).",
+    )
+    parser.add_argument(
+        "--no-open",
+        action="store_true",
+        help="Write the preview HTML and print its path without opening a browser.",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entrypoint rendering SkewShift's offline UI preview."""
+    parser = build_parser()
+    try:
+        args = parser.parse_args(list(argv) if argv is not None else None)
+    except SystemExit as exc:
+        code = exc.code
+        return code if isinstance(code, int) else (0 if code is None else 2)
+
+    try:
+        store_data = (
+            load_preview_profiles(args.profiles_spec)
+            if args.profiles_spec is not None
+            else default_demo_store()
+        )
+        html = build_preview_html(
+            view=args.view,
+            theme=args.theme,
+            store_data=store_data,
+            selected=args.selected,
+        )
+
+        if args.out_path is not None:
+            out_path = Path(args.out_path)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(html, encoding="utf-8")
+        else:
+            with tempfile.NamedTemporaryFile(
+                prefix=f"skewshift_{args.view}_ui_",
+                suffix=".html",
+                mode="w",
+                encoding="utf-8",
+                delete=False,
+            ) as fh:
+                fh.write(html)
+                out_path = Path(fh.name)
+
+        print(str(out_path))
+        if not args.no_open:
+            webbrowser.open(out_path.resolve().as_uri())
+        return 0
+    except (ValueError, RuntimeError, OSError) as exc:
+        print(f"preview_ui error: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
