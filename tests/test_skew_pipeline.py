@@ -106,6 +106,9 @@ def test_get_config_ui_escapes_names_and_handles_corrupt_store(tmp_path: Path) -
         assert "\\u003c/script\\u003e" in html
         assert "window.orca.getConfig" in html
         assert "window.orca.saveConfig" in html
+        assert 'selectEl.addEventListener("change", saveSelection)' not in html
+        assert 'saveBtn.addEventListener("click", saveSelection)' in html
+        assert "Unsaved changes" in html
         assert "var(--orca-" in html
 
         # Corrupt store yields inline error payload cleanly instead of crashing UI.
