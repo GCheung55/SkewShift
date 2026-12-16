@@ -12,14 +12,14 @@ Step-by-step checklist for building, tagging, and publishing SkewShift releases 
 ## 2. Pre-Release Preparation
 
 - [ ] Pull the latest `main` branch and confirm working tree is clean (`git status -s`) and CI is green on `main`.
-- [ ] Update `version` in `pyproject.toml` (starting at `0.0.1`; each release must use a semantic version strictly greater than the previous release).
+- [ ] Update `__version__` in [src/skewshift/_version.py](src/skewshift/_version.py) (starting at `0.0.1`; each release must use a semantic version strictly greater than the previous release).
 - [ ] Move `[Unreleased]` notes in [CHANGELOG.md](CHANGELOG.md) into a dated section `## [X.Y.Z] - YYYY-MM-DD`, add a new empty `## [Unreleased]` header above it, and update the comparison links at the bottom of the file.
 - [ ] Review [docs/orca-cloud.md](docs/orca-cloud.md):
   - Confirm character count is between `100` and `10,000` (`wc -m docs/orca-cloud.md`).
   - Confirm all non-image links use full `https://` URLs (no relative repository paths).
-- [ ] Run the full automated test suite and confirm zero failures:
+- [ ] Run the full unit test suite and confirm zero failures:
   ```bash
-  pytest
+  pytest -m "not ui"
   ```
 
 ## 3. Build and Local Wheel Verification
@@ -33,9 +33,9 @@ Step-by-step checklist for building, tagging, and publishing SkewShift releases 
 - [ ] Inspect the wheel archive (`python -m zipfile -l dist/skewshift-X.Y.Z-py3-none-any.whl`) and confirm:
   - Exactly one `skewshift-X.Y.Z.dist-info/` directory containing `METADATA`, `WHEEL` (`Tag: py3-none-any`), and `RECORD`.
   - Bundled `skewshift/ui/page.html` and `skewshift/assets/calibration_{xy,xz,yz}_100mm.stl` are included.
-- [ ] Generate and inspect the SHA-256 checksum:
+- [ ] Generate and inspect the SHA-256 checksum (`dist/SHA256SUMS.txt`):
   ```bash
-  shasum -a 256 dist/skewshift-X.Y.Z-py3-none-any.whl > dist/skewshift-X.Y.Z-py3-none-any.whl.sha256
+  (cd dist && shasum -a 256 "skewshift-X.Y.Z-py3-none-any.whl" > SHA256SUMS.txt)
   ```
 - [ ] Side-load `dist/skewshift-X.Y.Z-py3-none-any.whl` in **OrcaSlicer Nightly** (**File > Plugins > Browse plugins > Install local plugin > Refresh > Activate**) and run empirical smoke checks:
   - Open the **SkewShift** tab and verify light/dark theme rendering, profile CRUD persistence across restart, and calibration STL materialization.
@@ -45,26 +45,25 @@ Step-by-step checklist for building, tagging, and publishing SkewShift releases 
 
 - [ ] Commit the version and changelog updates:
   ```bash
-  git add pyproject.toml CHANGELOG.md docs/orca-cloud.md
+  git add src/skewshift/_version.py CHANGELOG.md docs/orca-cloud.md
   git commit -m "chore(release): prepare vX.Y.Z"
   ```
-- [ ] Create an annotated tag matching `vX.Y.Z` (without a `v` in `pyproject.toml`, with `v` on the git tag) and push `main` with tags:
+- [ ] Create an annotated tag matching `vX.Y.Z` (without a `v` in `src/skewshift/_version.py`, with `v` on the git tag) and push `main` with tags:
   ```bash
   git tag -a vX.Y.Z -m "Release vX.Y.Z"
   git push origin main --follow-tags
   ```
-- [ ] Publish the GitHub Release (creates the `release: published` event that triggers `.github/workflows/release.yml`):
-  ```bash
-  gh release create vX.Y.Z --title "vX.Y.Z" --notes-from-tag
-  ```
-  *(Or publish the release in the GitHub Releases web UI using the `vX.Y.Z` tag and the matching `CHANGELOG.md` notes.)*
+  Pushing the tag triggers `.github/workflows/release.yml`, which builds/validates the wheel and creates a **Draft** GitHub Release with `skewshift-X.Y.Z-py3-none-any.whl` and `SHA256SUMS.txt`.
+- [ ] Review the Draft Release on GitHub, edit release notes as needed, and click **Publish release**.
+  - Publishing a normal release creates the `release: published` event that triggers `.github/workflows/publish-orcacloud.yml` to publish to Orca Cloud via OIDC.
+  - To publish a GitHub-only release without pushing to Orca Cloud, check **Set as a pre-release** before clicking **Publish release**.
 
 ## 5. Post-Publish Verification and Troubleshooting
 
-- [ ] Watch the `.github/workflows/release.yml` run on GitHub Actions and confirm:
-  - `pytest` and wheel validation pass.
-  - `skewshift-X.Y.Z-py3-none-any.whl` and `.sha256` are attached to the GitHub Release.
-  - When `ORCA_CLOUD_PUBLISH_URL` is configured, the OIDC publish step prints `{ "status": "201", "version": "X.Y.Z", "level": ... }` without dumping `response.json` to logs.
+- [ ] Watch `.github/workflows/release.yml` (on tag push) and `.github/workflows/publish-orcacloud.yml` (on release publish) in GitHub Actions and confirm:
+  - `pytest -m "not ui"`, wheel metadata validation, and isolated offline venv install pass.
+  - `skewshift-X.Y.Z-py3-none-any.whl` and `SHA256SUMS.txt` are attached to the GitHub Release.
+  - When `ORCA_CLOUD_PUBLISH_URL` is configured (and not a pre-release), the OIDC publish step prints `{ "status": "201", "version": "X.Y.Z", "level": ... }` without dumping `response.json` to logs.
 - [ ] Open the plugin page on Orca Cloud and verify the new version, changelog, and updated description from [docs/orca-cloud.md](docs/orca-cloud.md).
 - [ ] In OrcaSlicer Nightly (signed in to Orca Cloud), open **File > Plugins > Refresh**, install/update SkewShift, and confirm it activates with zero permission prompts.
 
