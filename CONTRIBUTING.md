@@ -1,6 +1,6 @@
 # Contributing to SkewShift
 
-Thank you for contributing to SkewShift. All design and implementation work follows the specification in [docs/design/initial-spec.md](docs/design/initial-spec.md).
+Thank you for contributing to SkewShift. All design and implementation work follows the specification in [docs/design/initial-spec.md](docs/design/initial-spec.md), and participation is governed by our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Prerequisites
 
@@ -10,7 +10,7 @@ Thank you for contributing to SkewShift. All design and implementation work foll
 
 ## Development Setup
 
-Once Slice 1 adds `pyproject.toml`, install SkewShift in editable mode with dev dependencies:
+Install SkewShift in editable mode with development dependencies:
 
 ```bash
 git clone https://github.com/GCheung55/SkewShift.git
@@ -20,11 +20,16 @@ source .venv/bin/activate
 pip install --upgrade pip && pip install --group dev -e .
 ```
 
-Run the automated test suite with:
+Run the unit tests, lint/type checks, and local UI previewer with:
 
 ```bash
-pytest
+python scripts/dev.py test
+ruff check . && ruff format --check . && mypy src scripts
+python scripts/dev.py check-docs
+python scripts/preview_ui.py --view config --theme dark
 ```
+
+To also run Playwright Chromium UI behavior tests (`pytest -m ui -v`), install the `ui` dependency group and Chromium (`pip install --group dev --group ui -e . && python -m playwright install chromium`).
 
 ## Design and Implementation Rules
 
@@ -38,7 +43,7 @@ pytest
 
 Pull requests touching plugin code must include:
 
-1. **Automated tests:** `pytest` unit tests, seeded property-based invariant checks (Slice 1+), and `orca_stub.py` integration tests (Slice 2+).
+1. **Automated tests:** `pytest` unit tests (`python scripts/dev.py test`), Playwright UI behavior tests (`pytest -m ui -v`), Ruff lint/format checks, and `mypy src scripts`.
 2. **Empirical verification:** Results from CLI fixture runs, wheel packaging checks, or OrcaSlicer Nightly side-load tests matching the target slice in [docs/design/initial-spec.md](docs/design/initial-spec.md).
 
 ## Pull Request Guidelines

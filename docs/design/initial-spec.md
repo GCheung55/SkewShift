@@ -11,7 +11,7 @@ Mechanical frame misalignment on FFF 3D printers introduces non-orthogonal axis 
 - **In-slicer skew calibration:** Compute XY, XZ, and YZ skew factors from caliper diagonal measurements (`AC`, `BD`, `AD`) or direct angle/tangent inputs, and provide bundled static 100 mm calibration STL frames (`XY`, `XZ`, `YZ`).
 - **Named profile management & explicit preset binding:** Manage named skew profiles in a dedicated top-level `SkewShift` tab (`orca.pages`) and select the active profile per process preset through `SkewShiftPipeline`'s `PluginConfig` dropdown (supporting multiple physical printers sharing stock presets and avoiding preset-rename fragility).
 - **Arc-safe G-code compensation:** Transform `G0`/`G1` moves and linearize `G17` `G2`/`G3` arcs into `G1` chords within configurable chord-error tolerance $\epsilon$ (default `0.01 mm`) without causing arc-radius mismatch errors on Marlin, Klipper, or Bambu Lab firmware.
-- **Standard-library-only runtime distribution:** Ship as a pure-Python wheel (`skewshift-<version>-py3-none-any.whl`, starting at `0.0.1`, matching OrcaSlicer's `*-none-any` wheel validator and Orca Cloud's `any` universal OS suffix) targeting OrcaSlicer Nightly (`requires-python = ">=3.12"`). `pytest` is a dev-only test dependency in `pyproject.toml`.
+- **Standard-library-only runtime distribution:** Ship as a pure-Python wheel (`skewshift-<version>-py3-none-any.whl`, starting at `0.0.1`, matching OrcaSlicer's `*-none-any` wheel validator and Orca Cloud's `any` universal OS suffix) targeting OrcaSlicer Nightly (`requires-python = ">=3.12"`). Dev and UI test tooling live under `[dependency-groups]` in `pyproject.toml`.
 
 ### 1.3 Non-Goals & Future Work
 - **Live plater / geometry mutation:** `orca.host` provides read-only access to live model and preset state (with local bundle reload as the sole state-changing exception); G-code transformation executes strictly inside `SlicingPipelineCapabilityBase.execute(ctx)` at `psGCodePostProcess`.
@@ -35,13 +35,19 @@ All paths below are repository-relative (`Create` in the slices defined in Secti
 
 ```text
 SkewShift/
-├── pyproject.toml                           # PEP 621 wheel metadata, dev deps, package-data
+├── pyproject.toml                           # PEP 621/639/735 wheel metadata, dependency-groups, CLI script
+├── scripts/
+│   ├── dev.py                               # Worktree-aware tests, wheel verify, version bump, doc checks
+│   └── preview_ui.py                        # Local browser UI preview launcher with mock window.orca bridge
 ├── src/
 │   └── skewshift/
 │       ├── __init__.py                          # @orca.plugin class SkewShiftPlugin(orca.base)
+│       ├── __main__.py                          # python -m skewshift CLI entrypoint
+│       ├── _version.py                          # Single source of truth for package __version__
+│       ├── py.typed                             # PEP 561 inline typing marker
 │       ├── math_skew.py                         # Diagonal/angle/tangent math & 3D inverse shear
 │       ├── arc_engine.py                        # G17 G2/G3 -> G1 chord-error linearization
-│       ├── gcode_processor.py                   # Streaming G-code parser, state invariants & bounds
+│       ├── gcode_processor.py                   # Streaming G-code parser, state invariants & CLI main()
 │       ├── profile_store.py                     # Atomic JSON persistence in plugin.storage()
 │       ├── skew_pipeline.py                     # SlicingPipelineCapabilityBase + PluginConfig UI
 │       ├── calibration_page.py                  # PagesPluginCapabilityBase UI + message handlers
@@ -58,12 +64,18 @@ SkewShift/
     │   ├── bambu_x1c.gcode                  # OrcaSlicer Bambu X1C / AMS G-code fixture
     │   ├── klipper.gcode                    # OrcaSlicer Klipper G-code fixture
     │   └── marlin.gcode                     # OrcaSlicer Marlin G-code fixture
-    ├── test_math_skew.py
     ├── test_arc_engine.py
+    ├── test_calibration_page.py
+    ├── test_cli_entrypoint.py
+    ├── test_dev_script.py
     ├── test_gcode_processor.py
+    ├── test_math_skew.py
+    ├── test_orcacloud_publish.py
+    ├── test_packaging.py
+    ├── test_preview_ui.py
     ├── test_profile_store.py
     ├── test_skew_pipeline.py
-    └── test_calibration_page.py
+    └── test_ui_behavior.py
 ```
 
 ### 2.2 Capability Registration, Preset Binding, & Lifecycle
@@ -439,7 +451,7 @@ class SkewShiftPlugin(orca.base):
 ### 8.2 Phased Delivery Slices & Empirical Verification
 
 1. **Slice 1 — Core Math & G-code Engine:**
-   - **Files (`Create`):** `pyproject.toml` (initial `version = "0.0.1"`), `src/skewshift/math_skew.py`, `src/skewshift/arc_engine.py`, `src/skewshift/gcode_processor.py`, `tests/test_math_skew.py`, `tests/test_arc_engine.py`, `tests/test_gcode_processor.py`, `tests/fixtures/bambu_x1c.gcode`, `tests/fixtures/klipper.gcode`, `tests/fixtures/marlin.gcode`.
+   - **Files (`Create`):** `pyproject.toml`, `src/skewshift/_version.py` (`__version__ = "0.0.1"`), `src/skewshift/math_skew.py`, `src/skewshift/arc_engine.py`, `src/skewshift/gcode_processor.py`, `tests/test_math_skew.py`, `tests/test_arc_engine.py`, `tests/test_gcode_processor.py`, `tests/fixtures/bambu_x1c.gcode`, `tests/fixtures/klipper.gcode`, `tests/fixtures/marlin.gcode`.
    - **Automated + Property-Based Verification (`pytest`):**
      - Diagonal math against Klipper reference cases (within `1e-6`), omitted-`AD`, `angle`/`tangent` modes, `XZ`/`YZ` axis signs, and rejection of `AB^2 <= 0`, `|cos(alpha)| >= 1`, and `> 5.0°`.
      - Seeded randomized invariant tests (`random.Random(seed)`): 3D round-trip `|printer_kinematics(compensate_point(p)) - p| <= 1e-9 mm` across random points and skew triples; `G17` arc chord deviation `<= epsilon` when `R >= L_min` and cumulative `E` conservation `<= 1e-5 mm` across random `I`/`J`, `R`-format CW/CCW, helical `Z`, and full-circle `±2π` arcs; random modal/region sequences (`G90`/`G91`, `M82`/`M83`, `G28`, `M620`–`M621`, `; CP TOOLCHANGE START/END`, `; CHANGE_LAYER`).
