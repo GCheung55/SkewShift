@@ -17,7 +17,7 @@ from skewshift.gcode_processor import (
     ProcessorConfig,
 )
 from skewshift.math_skew import SkewFactors, validate_skew_factors
-from skewshift.profile_store import ProfileStore, ProfileStoreError
+from skewshift.profile_store import ProfileStore, ProfileStoreError, validate_profile_name
 
 orca: Any = None
 try:
@@ -409,9 +409,12 @@ class SkewShiftPipeline(_SlicingPipelineBase):
             return self._recoverable_error(
                 "Invalid SkewShift capability configuration: 'profile' must be a string"
             )
-        profile_name = raw_profile.strip()
-        if not profile_name:
+        if not raw_profile.strip(" "):
             return orca.ExecutionResult.skipped("No SkewShift profile selected")
+        try:
+            profile_name = validate_profile_name(raw_profile)
+        except ProfileStoreError as exc:
+            return self._recoverable_error(f"Invalid SkewShift capability configuration: {exc}")
 
         try:
             storage_dir = Path(orca.host.plugin.storage())
@@ -472,15 +475,18 @@ class SkewShiftPipeline(_SlicingPipelineBase):
             return orca.ExecutionResult.skipped("Cancelled")
 
         settings = store_data["global_settings"]
-        processor_cfg = ProcessorConfig(
-            profile_name=profile_name,
-            factors=factors,
-            bed_bounds=bed_bounds,
-            arc_tolerance_mm=float(settings["arc_tolerance_mm"]),
-            arc_min_segment_mm=float(settings["arc_min_segment_mm"]),
-            out_of_bounds_policy=settings["out_of_bounds_policy"],
-            allow_firmware_skew_coexistence=bool(settings["allow_firmware_skew_coexistence"]),
-        )
+        try:
+            processor_cfg = ProcessorConfig(
+                profile_name=profile_name,
+                factors=factors,
+                bed_bounds=bed_bounds,
+                arc_tolerance_mm=float(settings["arc_tolerance_mm"]),
+                arc_min_segment_mm=float(settings["arc_min_segment_mm"]),
+                out_of_bounds_policy=settings["out_of_bounds_policy"],
+                allow_firmware_skew_coexistence=bool(settings["allow_firmware_skew_coexistence"]),
+            )
+        except ValueError as exc:
+            return self._recoverable_error(str(exc))
         processor = GCodeProcessor(processor_cfg)
 
         tmp_path = gcode_path.with_name(f"{gcode_path.name}.skew.tmp")

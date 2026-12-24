@@ -6,6 +6,7 @@ import contextlib
 import json
 import math
 import os
+import re
 import tempfile
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -24,6 +25,7 @@ PROFILES_FILENAME: str = "profiles.json"
 _PLANES: tuple[str, ...] = ("xy", "xz", "yz")
 _INPUT_MODES: frozenset[str] = frozenset({"diagonal", "angle", "tangent"})
 _OOB_POLICIES: frozenset[str] = frozenset({"error", "log"})
+_PROFILE_NAME_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f\u0085\u2028\u2029]")
 
 DEFAULT_GLOBAL_SETTINGS: dict[str, Any] = {
     "arc_tolerance_mm": 0.01,
@@ -68,9 +70,11 @@ def _require_finite_number(value: Any, label: str) -> float:
 
 
 def validate_profile_name(name: Any) -> str:
-    """Validate and trim a SkewShift profile name (1..80 non-whitespace chars)."""
+    """Validate and trim a SkewShift profile name (1..80 printable single-line chars)."""
     if not isinstance(name, str):
         raise ProfileStoreError("Profile name must be a string")
+    if _PROFILE_NAME_CONTROL_RE.search(name):
+        raise ProfileStoreError("Profile name must not contain control characters or line breaks")
     trimmed = name.strip()
     if not (1 <= len(trimmed) <= 80):
         raise ProfileStoreError("Profile name must be between 1 and 80 characters after trimming")

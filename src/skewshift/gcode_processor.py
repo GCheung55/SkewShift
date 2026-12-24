@@ -14,6 +14,7 @@ from typing import Literal, TextIO
 from skewshift import __version__
 from skewshift.arc_engine import linearize_arc
 from skewshift.math_skew import SkewFactors, compensate_point, validate_skew_factors
+from skewshift.profile_store import ProfileStoreError, validate_profile_name
 
 _TOKEN_RE = re.compile(r"([A-Za-z])\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))")
 _GM_OPCODE_RE = re.compile(r"^([GM])0*(\d+)", re.IGNORECASE)
@@ -24,6 +25,7 @@ _SET_SKEW_RE = re.compile(r"^SET_SKEW(?:\s|$)")
 _SET_SKEW_CLEAR_RE = re.compile(r"\bCLEAR\s*=\s*1\b")
 _SKEW_PROFILE_RE = re.compile(r"^SKEW_PROFILE(?:\s|$)")
 _M852_RE = re.compile(r"\bM0*852(?:\s|$)")
+_HEADER_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f\u0085\u2028\u2029]+")
 
 _SYNTH_EPS = 1e-4
 _CANCEL_POLL_INTERVAL = 50_000
@@ -71,6 +73,18 @@ class ProcessorConfig:
     arc_min_segment_mm: float = 0.05
     out_of_bounds_policy: Literal["error", "log"] = "error"
     allow_firmware_skew_coexistence: bool = False
+
+    def __post_init__(self) -> None:
+        try:
+            clean_name = validate_profile_name(self.profile_name)
+        except ProfileStoreError as exc:
+            raise ValueError(str(exc)) from exc
+        object.__setattr__(self, "profile_name", clean_name)
+
+
+def _sanitize_header_profile_name(profile_name: str) -> str:
+    """Guarantee a single-line, quote-safe profile label for the line-1 header comment."""
+    return _HEADER_CONTROL_RE.sub(" ", profile_name).replace('"', "'").strip()
 
 
 @dataclass(frozen=True)
@@ -778,7 +792,7 @@ class GCodeProcessor:
     ) -> SliceStats:
         """Stream G-code from `in_stream` to `out_stream` applying skew compensation."""
         factors = self.config.factors
-        safe_profile = self.config.profile_name.replace('"', "'")
+        safe_profile = _sanitize_header_profile_name(self.config.profile_name)
         out_stream.write(
             f'; SKEWSHIFT_APPLIED profile="{safe_profile}" '
             f"s_xy={factors.s_xy:.6f} s_xz={factors.s_xz:.6f} s_yz={factors.s_yz:.6f}\n"

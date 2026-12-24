@@ -459,3 +459,58 @@ def test_real_orcaslicer_bambu_export_pipeline(tmp_path: Path) -> None:
         assert not any(
             line.split(";", 1)[0].strip().startswith(("G2 ", "G3 ")) for line in out_lines
         )
+
+
+def test_pipeline_rejects_control_characters_in_config_and_profiles_json(tmp_path: Path) -> None:
+    _seed_profile(tmp_path, "Good-Printer", s_xy=0.002)
+    gcode = tmp_path / "part.gcode"
+    original_gcode = "; LAYER_CHANGE\nG1 X100 Y100 Z0.2\n"
+    gcode.write_text(original_gcode, encoding="utf-8")
+
+    with install_orca_stub(tmp_path) as stub:
+        cap = stub.get_capability(PIPELINE_NAME)
+
+        # Crafted profile name in capability config JSON -> RecoverableError.
+        cap.save_config(json.dumps({"profile": "printer-a\nM117 INERT_GCODE_MARKER"}))
+        res_cfg = cap.execute(
+            SlicingPipelineContext(
+                gcode_path=gcode,
+                config_values={"printable_area": STANDARD_AREA},
+            )
+        )
+        assert res_cfg.status == PluginResult.RecoverableError
+        assert "control characters" in res_cfg.message
+        assert gcode.read_text(encoding="utf-8") == original_gcode
+
+        # Crafted profile name inside profiles.json on disk -> RecoverableError, file preserved.
+        crafted_json = json.dumps(
+            {
+                "schema_version": 1,
+                "global_settings": {
+                    "arc_tolerance_mm": 0.01,
+                    "arc_min_segment_mm": 0.05,
+                    "out_of_bounds_policy": "error",
+                    "allow_firmware_skew_coexistence": False,
+                },
+                "profiles": {
+                    "printer-a\nM117 INERT_GCODE_MARKER": {
+                        "input_mode": "tangent",
+                        "factors": {"s_xy": 0.001, "s_xz": 0.0, "s_yz": 0.0},
+                    }
+                },
+            }
+        )
+        profiles_path = tmp_path / PROFILES_FILENAME
+        profiles_path.write_text(crafted_json, encoding="utf-8")
+
+        cap.save_config(json.dumps({"profile": "Good-Printer"}))
+        res_store = cap.execute(
+            SlicingPipelineContext(
+                gcode_path=gcode,
+                config_values={"printable_area": STANDARD_AREA},
+            )
+        )
+        assert res_store.status == PluginResult.RecoverableError
+        assert "control characters" in res_store.message
+        assert profiles_path.read_text(encoding="utf-8") == crafted_json
+        assert gcode.read_text(encoding="utf-8") == original_gcode
