@@ -7,7 +7,8 @@ Step-by-step checklist for building, tagging, and publishing SkewShift releases 
 - [ ] Build an initial local wheel (`skewshift-0.0.1-py3-none-any.whl`) and upload it in [Orca Cloud](https://cloud.orcaslicer.com/) under **Plugins > Shared > +** to create the plugin listing (select **Slicing-pipeline** or the matching plugin types, add icon and description).
 - [ ] Open the listing, click **Edit plugin**, and under **GitHub publishing**, enter `GCheung55/SkewShift` and click **Connect**.
 - [ ] Copy the generated **Release workflow URL** (`https://api.orcaslicer.com/api/v1/plugin-publish/plugins/<YOUR-PLUGIN-ID>/releases`).
-- [ ] In GitHub (**Settings > Secrets and variables > Actions > Variables**), add repository variable `ORCA_CLOUD_PUBLISH_URL` set to that Release workflow URL.
+- [ ] In GitHub (**Settings > Secrets and variables > Actions > Variables**), add repository variable `ORCA_CLOUD_PUBLISH_URL` set to that Release workflow URL (must use `https://`).
+- [ ] In GitHub (**Settings > Environments**), create the `orcacloud` environment used by `.github/workflows/publish-orcacloud.yml` and configure deployment protection rules (such as required reviewers or deployment branch/tag policies) to gate OIDC publishing.
 
 ## 2. Pre-Release Preparation
 
