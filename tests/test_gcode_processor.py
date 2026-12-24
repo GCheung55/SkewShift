@@ -408,3 +408,82 @@ def test_process_stream_sanitizes_header_even_if_config_mutated() -> None:
     # Line 2 must be the original input line, never an injected uncommented G-code command.
     assert lines[1] == "; LAYER_CHANGE"
     assert not any(line.lstrip().startswith("M117") for line in lines)
+
+
+@pytest.mark.parametrize(
+    "arc_line",
+    [
+        "G2 X0 Y0 I100000000 J0",
+        "G2 X10 Y0 R100000000",
+        f"G2 X0 Y0 I1{'0' * 308} J0",
+        "G2 X0 Y0 I1000000 J0",
+    ],
+)
+def test_arc_bounds_and_overflow_rejected_with_bounded_output(arc_line: str) -> None:
+    gcode = f";LAYER_CHANGE\nG90\nG0 X0 Y0 Z0.2\n{arc_line}\n"
+    cfg = ProcessorConfig(
+        profile_name="test-printer",
+        factors=SkewFactors(s_xy=0.001),
+        bed_bounds=BedBounds(0.0, 256.0, 0.0, 256.0),
+        out_of_bounds_policy="error",
+    )
+    out = io.StringIO()
+    with pytest.raises(GCodeProcessingError, match="Line 4:"):
+        GCodeProcessor(cfg).process_stream(io.StringIO(gcode), out)
+    # Output must remain bounded (header + preamble/setup lines only, no amplification).
+    assert len(out.getvalue().splitlines()) <= 10
+
+
+def test_out_of_bounds_error_policy_fails_fast_during_arc_emission() -> None:
+    # A valid 100 mm radius full circle starting at (250, 128) sweeps outside [0, 256]
+    # almost immediately. Under policy='error', it must abort before emitting all segments
+    # or any trailing G-code lines.
+    gcode = (
+        "; LAYER_CHANGE\n"
+        "G90\n"
+        "G1 X250 Y128 Z0.2\n"
+        "G3 X250 Y128 I100 J0\n"
+        "G1 X128 Y128 ; trailing move must not be emitted\n"
+    )
+    cfg_err = ProcessorConfig(
+        profile_name="test-printer",
+        factors=SkewFactors(s_xy=0.001),
+        bed_bounds=BedBounds(0.0, 256.0, 0.0, 256.0),
+        out_of_bounds_policy="error",
+    )
+    out_err = io.StringIO()
+    with pytest.raises(GCodeProcessingError, match="bed bounds"):
+        GCodeProcessor(cfg_err).process_stream(io.StringIO(gcode), out_err)
+    emitted_err = out_err.getvalue()
+    assert "trailing move must not be emitted" not in emitted_err
+    # Full circle with R=100, tol=0.01 would have ~223 segments; fail-fast aborts well before EOF.
+    assert len(emitted_err.splitlines()) < 100
+
+    # Under policy='log', the same bounded arc completes and marks out_of_bounds=True.
+    out_log, stats_log = _run(gcode, s_xy=0.001, policy="log")
+    assert stats_log.out_of_bounds is True
+    assert stats_log.arcs_linearized == 1
+    assert "trailing move must not be emitted" in out_log
+
+
+def test_cancellation_polled_during_large_arc_emission() -> None:
+    # Full circle with R=500 mm, tol=0.01 mm requires ~497 segments (> _ARC_CANCEL_POLL_INTERVAL).
+    gcode = "; LAYER_CHANGE\nG90\nG1 X500 Y0 Z0.2\nG3 X500 Y0 I-500 J0\n"
+    cfg = ProcessorConfig(
+        profile_name="test-printer",
+        factors=SkewFactors(s_xy=0.001),
+        bed_bounds=BedBounds(-1000.0, 1000.0, -1000.0, 1000.0),
+        out_of_bounds_policy="error",
+    )
+    checks = 0
+
+    def cancel_immediately() -> bool:
+        nonlocal checks
+        checks += 1
+        return True
+
+    out = io.StringIO()
+    with pytest.raises(ProcessingCancelledError):
+        GCodeProcessor(cfg).process_stream(io.StringIO(gcode), out, cancel_check=cancel_immediately)
+    assert checks == 1
+    assert len(out.getvalue().splitlines()) < 300

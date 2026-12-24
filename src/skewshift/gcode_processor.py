@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Literal, TextIO
 
 from skewshift import __version__
-from skewshift.arc_engine import linearize_arc
+from skewshift.arc_engine import iter_linearized_arc
 from skewshift.math_skew import SkewFactors, compensate_point, validate_skew_factors
 from skewshift.profile_store import ProfileStoreError, validate_profile_name
 
@@ -29,6 +29,7 @@ _HEADER_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f\u0085\u2028\u2029]+")
 
 _SYNTH_EPS = 1e-4
 _CANCEL_POLL_INTERVAL = 50_000
+_ARC_CANCEL_POLL_INTERVAL = 256
 
 
 class GCodeProcessingError(Exception):
@@ -225,6 +226,10 @@ class GCodeProcessor:
         self._pivot = config.bed_bounds.center_xy
 
     def _record_emitted_xy(self, st: _State, x_phys: float, y_phys: float) -> None:
+        if not (math.isfinite(x_phys) and math.isfinite(y_phys)):
+            raise GCodeProcessingError(
+                f"Non-finite compensated coordinates: X={x_phys}, Y={y_phys}"
+            )
         if st.min_x_emitted is None or x_phys < st.min_x_emitted:
             st.min_x_emitted = x_phys
         if st.max_x_emitted is None or x_phys > st.max_x_emitted:
@@ -235,6 +240,12 @@ class GCodeProcessor:
             st.max_y_emitted = y_phys
         if not self.config.bed_bounds.contains(x_phys, y_phys):
             st.out_of_bounds = True
+            if self.config.out_of_bounds_policy == "error":
+                raise GCodeProcessingError(
+                    f"Skewed coordinates exceed bed bounds {self.config.bed_bounds}: "
+                    f"X=[{st.min_x_emitted}, {st.max_x_emitted}], "
+                    f"Y=[{st.min_y_emitted}, {st.max_y_emitted}]"
+                )
 
     @staticmethod
     def _extract_role_name(tag_upper: str) -> str | None:
@@ -414,13 +425,13 @@ class GCodeProcessor:
             if "F" in params:
                 parts.append(f"F{params['F']:g}")
 
+            self._record_emitted_xy(st, x_emit, y_emit)
             self._emit_line(out_stream, " ".join(parts), comment_part, eol)
             st.emitted_x = x_emit
             st.emitted_y = y_emit
             st.emitted_z = st.z
             st.emitted_was_skewed = True
             st.lines_skewed += 1
-            self._record_emitted_xy(st, x_emit, y_emit)
             return
 
         # Relative mode (G91)
@@ -458,13 +469,15 @@ class GCodeProcessor:
         if "F" in params:
             parts.append(f"F{params['F']:g}")
 
+        new_emitted_x = st.emitted_x + dx_emit
+        new_emitted_y = st.emitted_y + dy_emit
+        self._record_emitted_xy(st, new_emitted_x, new_emitted_y)
         self._emit_line(out_stream, " ".join(parts), comment_part, eol)
-        st.emitted_x += dx_emit
-        st.emitted_y += dy_emit
+        st.emitted_x = new_emitted_x
+        st.emitted_y = new_emitted_y
         st.emitted_z = st.z
         st.emitted_was_skewed = True
         st.lines_skewed += 1
-        self._record_emitted_xy(st, st.emitted_x, st.emitted_y)
 
     def _handle_arc_move(
         self,
@@ -476,6 +489,7 @@ class GCodeProcessor:
         eol: str,
         line_no: int,
         out_stream: TextIO,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> None:
         if st.plane != "G17":
             raise GCodeProcessingError(
@@ -541,7 +555,7 @@ class GCodeProcessor:
             )
 
         try:
-            vertices = linearize_arc(
+            vertices = iter_linearized_arc(
                 start_xyz=(x0, y0, z0),
                 end_xyz=(x1, y1, z1),
                 center_ij=center_ij,
@@ -551,53 +565,68 @@ class GCodeProcessor:
                 tolerance_mm=self.config.arc_tolerance_mm,
                 min_segment_mm=self.config.arc_min_segment_mm,
             )
-        except ValueError as exc:
+        except (ValueError, OverflowError) as exc:
             raise GCodeProcessingError(f"Line {line_no}: {exc}") from exc
 
         has_z_change = "Z" in params and abs(z1 - z0) > 1e-9
         f_val = params.get("F")
         prev_cum_e = 0.0
         prev_z = z0
+        segments_in_arc = 0
 
-        for idx, (vx, vy, vz, cum_e) in enumerate(vertices):
-            x_comp, y_comp, _ = compensate_point(vx, vy, vz, self._pivot, self.config.factors)
-            parts = ["G1"]
-            if st.abs_xyz:
-                x_str = _fmt_xyz(x_comp)
-                y_str = _fmt_xyz(y_comp)
-                x_emit = float(x_str)
-                y_emit = float(y_str)
-                parts.extend([f"X{x_str}", f"Y{y_str}"])
-                st.emitted_x = x_emit
-                st.emitted_y = y_emit
-                self._record_emitted_xy(st, x_emit, y_emit)
-            else:
-                assert st.emitted_x is not None and st.emitted_y is not None
-                dx_str = _fmt_xyz(x_comp - st.emitted_x)
-                dy_str = _fmt_xyz(y_comp - st.emitted_y)
-                st.emitted_x += float(dx_str)
-                st.emitted_y += float(dy_str)
-                parts.extend([f"X{dx_str}", f"Y{dy_str}"])
-                self._record_emitted_xy(st, st.emitted_x, st.emitted_y)
+        try:
+            for idx, (vx, vy, vz, cum_e) in enumerate(vertices):
+                if (
+                    cancel_check is not None
+                    and idx > 0
+                    and (idx % _ARC_CANCEL_POLL_INTERVAL == 0)
+                    and cancel_check()
+                ):
+                    raise ProcessingCancelledError("Slicing cancelled during skew pass")
 
-            if has_z_change:
-                z_out = vz if st.abs_xyz else (vz - prev_z)
-                parts.append(f"Z{_fmt_xyz(z_out)}")
-                prev_z = vz
-
-            if has_e:
-                if st.abs_e:
-                    parts.append(f"E{_fmt_e(e_start + cum_e)}")
+                x_comp, y_comp, _ = compensate_point(vx, vy, vz, self._pivot, self.config.factors)
+                parts = ["G1"]
+                if st.abs_xyz:
+                    x_str = _fmt_xyz(x_comp)
+                    y_str = _fmt_xyz(y_comp)
+                    x_emit = float(x_str)
+                    y_emit = float(y_str)
+                    parts.extend([f"X{x_str}", f"Y{y_str}"])
+                    self._record_emitted_xy(st, x_emit, y_emit)
+                    st.emitted_x = x_emit
+                    st.emitted_y = y_emit
                 else:
-                    e_step = round(cum_e, 5) - round(prev_cum_e, 5)
-                    parts.append(f"E{_fmt_e(e_step)}")
-                prev_cum_e = cum_e
+                    assert st.emitted_x is not None and st.emitted_y is not None
+                    dx_str = _fmt_xyz(x_comp - st.emitted_x)
+                    dy_str = _fmt_xyz(y_comp - st.emitted_y)
+                    new_emitted_x = st.emitted_x + float(dx_str)
+                    new_emitted_y = st.emitted_y + float(dy_str)
+                    self._record_emitted_xy(st, new_emitted_x, new_emitted_y)
+                    st.emitted_x = new_emitted_x
+                    st.emitted_y = new_emitted_y
+                    parts.extend([f"X{dx_str}", f"Y{dy_str}"])
 
-            if idx == 0 and f_val is not None:
-                parts.append(f"F{f_val:g}")
+                if has_z_change:
+                    z_out = vz if st.abs_xyz else (vz - prev_z)
+                    parts.append(f"Z{_fmt_xyz(z_out)}")
+                    prev_z = vz
 
-            line_comment = comment_part if idx == 0 else ""
-            self._emit_line(out_stream, " ".join(parts), line_comment, eol or "\n")
+                if has_e:
+                    if st.abs_e:
+                        parts.append(f"E{_fmt_e(e_start + cum_e)}")
+                    else:
+                        e_step = round(cum_e, 5) - round(prev_cum_e, 5)
+                        parts.append(f"E{_fmt_e(e_step)}")
+                    prev_cum_e = cum_e
+
+                if idx == 0 and f_val is not None:
+                    parts.append(f"F{f_val:g}")
+
+                line_comment = comment_part if idx == 0 else ""
+                self._emit_line(out_stream, " ".join(parts), line_comment, eol or "\n")
+                segments_in_arc += 1
+        except (ValueError, OverflowError) as exc:
+            raise GCodeProcessingError(f"Line {line_no}: {exc}") from exc
 
         st.x, st.y = x1, y1
         if "Z" in params or st.z is not None:
@@ -606,7 +635,7 @@ class GCodeProcessor:
         if has_e:
             st.e = e_start + e_delta
         st.arcs_linearized += 1
-        st.segments_emitted += len(vertices)
+        st.segments_emitted += segments_in_arc
         st.lines_skewed += 1
         st.emitted_was_skewed = True
 
@@ -619,6 +648,7 @@ class GCodeProcessor:
         eol: str,
         line_no: int,
         out_stream: TextIO,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> None:
         if st.region == "PREAMBLE":
             fw_cmd = _detect_firmware_skew(code_clean)
@@ -736,6 +766,7 @@ class GCodeProcessor:
                 eol=eol,
                 line_no=line_no,
                 out_stream=out_stream,
+                cancel_check=cancel_check,
             )
             return
 
@@ -827,7 +858,14 @@ class GCodeProcessor:
                 continue
 
             self._process_command_line(
-                st, raw_line, code_clean, comment_part, eol, line_no, out_stream
+                st,
+                raw_line,
+                code_clean,
+                comment_part,
+                eol,
+                line_no,
+                out_stream,
+                cancel_check=cancel_check,
             )
 
         if not factors.is_identity() and not st.body_entered:
@@ -928,7 +966,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise GCodeProcessingError(
                     "Idempotency check failed: output missing ; SKEWSHIFT_APPLIED header"
                 )
-    except (OSError, ValueError, GCodeProcessingError) as exc:
+    except (OSError, ValueError, OverflowError, GCodeProcessingError) as exc:
         print(f"skewshift error: {exc}", file=sys.stderr)
         return 1
 
