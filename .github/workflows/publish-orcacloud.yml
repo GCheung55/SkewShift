@@ -4,17 +4,18 @@ on:
   release:
     types: [published]
 
-permissions:
-  id-token: write
-  contents: read
+permissions: {}
 
 jobs:
   publish:
     name: Publish to OrcaCloud (${{ github.event.release.tag_name }})
     if: ${{ !github.event.release.prerelease && vars.ORCA_CLOUD_PUBLISH_URL != '' }}
     runs-on: ubuntu-latest
+    environment: orcacloud
+    permissions:
+      id-token: write
+      contents: read
     env:
-      PLUGIN_FILES: "dist/skewshift-*-py3-none-any.whl"
       DESCRIPTION_FILE: "docs/orca-cloud.md"
       PUBLISH_URL: ${{ vars.ORCA_CLOUD_PUBLISH_URL }}
 
@@ -22,15 +23,55 @@ jobs:
       - name: Check out release commit
         uses: actions/checkout@v7
 
-      - name: Download built wheel from GitHub Release
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Download built wheel and checksums from GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          expected_wheel="skewshift-${GITHUB_REF_NAME#v}-py3-none-any.whl"
+          rm -rf dist
           mkdir -p dist
           gh release download "$GITHUB_REF_NAME" \
-            --pattern "skewshift-*-py3-none-any.whl" \
+            --pattern "$expected_wheel" \
             --dir dist \
             --clobber
+          gh release download "$GITHUB_REF_NAME" \
+            --pattern "SHA256SUMS.txt" \
+            --dir dist \
+            --clobber
+          test -f "dist/${expected_wheel}"
+          test -f "dist/SHA256SUMS.txt"
+
+      - name: Verify wheel checksum and package integrity
+        run: |
+          set -euo pipefail
+          expected_wheel="skewshift-${GITHUB_REF_NAME#v}-py3-none-any.whl"
+
+          mapfile -t checksum_lines < <(grep -v '^[[:space:]]*$' dist/SHA256SUMS.txt)
+          if [ "${#checksum_lines[@]}" -ne 1 ]; then
+            echo "Expected 1 checksum entry in dist/SHA256SUMS.txt, got ${#checksum_lines[@]}" >&2
+            exit 1
+          fi
+
+          checksum_line="${checksum_lines[0]%$'\r'}"
+          if [[ ! "$checksum_line" =~ ^[0-9a-fA-F]{64}[[:space:]]+\*?(.+)$ ]]; then
+            echo "Malformed checksum entry in dist/SHA256SUMS.txt" >&2
+            exit 1
+          fi
+
+          checked_file="${BASH_REMATCH[1]}"
+          if [ "$checked_file" != "$expected_wheel" ]; then
+            echo "SHA256SUMS.txt references '$checked_file', expected '$expected_wheel'" >&2
+            exit 1
+          fi
+
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          python3 scripts/dev.py verify-wheel --wheel "dist/${expected_wheel}"
 
       - name: Validate OrcaCloud description
         run: |
@@ -48,6 +89,19 @@ jobs:
           set -euo pipefail
           trap 'rm -f response.json' EXIT
 
+          if [[ "$PUBLISH_URL" != https://* ]]; then
+            echo "ORCA_CLOUD_PUBLISH_URL must use https:// scheme" >&2
+            exit 1
+          fi
+
+          version="${GITHUB_REF_NAME#v}"
+          expected_wheel="skewshift-${version}-py3-none-any.whl"
+          wheel_path="dist/${expected_wheel}"
+          if [ ! -f "$wheel_path" ]; then
+            echo "Expected verified wheel not found: $wheel_path" >&2
+            exit 1
+          fi
+
           oidc_token="$(curl -fsSL -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=orcacloud" | jq -r '.value')"
           if [ -z "$oidc_token" ] || [ "$oidc_token" = "null" ]; then
@@ -55,7 +109,6 @@ jobs:
             exit 1
           fi
 
-          version="${GITHUB_REF_NAME#v}"
           changelog="$(jq -r '(.release.body // "")[0:4000]' "$GITHUB_EVENT_PATH")"
           metadata="$(jq -cn \
             --arg version "$version" \
@@ -65,17 +118,9 @@ jobs:
             '{version: $version, description: $description, description_path: $description_path}
              + (if $changelog == "" then {} else {changelog: $changelog} end)')"
 
-          args=(--form-string "metadata=$metadata")
-          shopt -s nullglob
-          for file in $PLUGIN_FILES; do
-            args+=(-F "files=@$file")
-          done
-          if [ "${#args[@]}" -ne 3 ]; then
-            echo "Expected 1 wheel matching $PLUGIN_FILES" >&2
-            exit 1
-          fi
+          args=(--form-string "metadata=$metadata" -F "files=@${wheel_path}")
 
-          status="$(curl -sS -o response.json -w '%{http_code}' \
+          status="$(curl -sS --proto '=https' --tlsv1.2 -o response.json -w '%{http_code}' \
             -H "Authorization: Bearer $oidc_token" \
             "${args[@]}" \
             "$PUBLISH_URL")"

@@ -7,6 +7,7 @@ import re
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 ORCA_CLOUD_DOC = REPO_ROOT / "docs" / "orca-cloud.md"
+RELEASE_DOC = REPO_ROOT / "RELEASE.md"
 RELEASE_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "release.yml"
 ORCACLOUD_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "publish-orcacloud.yml"
 
@@ -67,3 +68,44 @@ def test_publish_orcacloud_workflow_configures_safe_oidc_publish() -> None:
     assert '-F "metadata=$metadata"' not in workflow
     assert "head -c 4000" not in workflow
     assert "cat response.json" not in workflow
+
+
+def test_publish_orcacloud_workflow_hardens_permissions_integrity_and_transport() -> None:
+    workflow = ORCACLOUD_WORKFLOW.read_text(encoding="utf-8")
+
+    # Workflow-level permissions are empty; job-level permissions & environment gate are set.
+    jobs_idx = workflow.index("\njobs:\n")
+    top_level = workflow[:jobs_idx]
+    jobs_section = workflow[jobs_idx:]
+    assert "\npermissions: {}\n" in top_level
+    assert "id-token: write" not in top_level
+    assert "    environment: orcacloud\n" in jobs_section
+    assert "    permissions:\n      id-token: write\n      contents: read\n" in jobs_section
+
+    # Exact versioned wheel & SHA256SUMS verification before publishing; no wildcard globbing.
+    for required_fragment in (
+        'expected_wheel="skewshift-${GITHUB_REF_NAME#v}-py3-none-any.whl"',
+        '--pattern "$expected_wheel"',
+        '--pattern "SHA256SUMS.txt"',
+        "(cd dist && sha256sum -c SHA256SUMS.txt)",
+        'python3 scripts/dev.py verify-wheel --wheel "dist/${expected_wheel}"',
+        'if [[ "$PUBLISH_URL" != https://* ]]; then',
+        "--proto '=https' --tlsv1.2",
+    ):
+        assert required_fragment in workflow, (
+            f"Missing {required_fragment!r} in publish-orcacloud.yml"
+        )
+
+    assert "skewshift-*-py3-none-any.whl" not in workflow
+    assert workflow.index('if [[ "$PUBLISH_URL" != https://* ]]; then') < workflow.index(
+        "ACTIONS_ID_TOKEN_REQUEST_URL"
+    )
+    assert workflow.index("scripts/dev.py verify-wheel") < workflow.index(
+        "ACTIONS_ID_TOKEN_REQUEST_URL"
+    )
+
+
+def test_release_doc_mentions_orcacloud_environment() -> None:
+    release_doc = RELEASE_DOC.read_text(encoding="utf-8")
+    assert "`orcacloud`" in release_doc
+    assert "Settings > Environments" in release_doc
