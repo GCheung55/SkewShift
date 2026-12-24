@@ -17,7 +17,9 @@ jobs:
   repo-checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Validate repository YAML files
         run: |
@@ -28,6 +30,38 @@ jobs:
             YAML.safe_load(File.read(path), aliases: true)
             puts "YAML OK: #{path}"
           end
+          '
+
+      - name: Validate GitHub Actions SHA pinning
+        run: |
+          ruby -ryaml -e '
+          files = Dir.glob(".github/workflows/*.{yml,yaml}").sort
+          raise "No workflow files found under .github/workflows" if files.empty?
+          checked = 0
+          files.each do |path|
+            doc = YAML.safe_load(File.read(path), aliases: true) || {}
+            jobs = doc["jobs"]
+            next unless jobs.is_a?(Hash)
+            jobs.each do |job_id, job|
+              next unless job.is_a?(Hash)
+              refs = []
+              refs << [job_id, job["uses"]] if job["uses"].is_a?(String)
+              if job["steps"].is_a?(Array)
+                job["steps"].each_with_index do |step, idx|
+                  next unless step.is_a?(Hash) && step["uses"].is_a?(String)
+                  refs << ["#{job_id}.steps[#{idx}]", step["uses"]]
+                end
+              end
+              refs.each do |loc, uses|
+                next if uses.start_with?("./")
+                unless uses.match?(/\A[^@\s]+@[0-9a-f]{40}\z/)
+                  raise "Unpinned GitHub Action in #{path} (#{loc}): #{uses.inspect} (expected @<40-char-hex-sha>)"
+                end
+                checked += 1
+              end
+            end
+          end
+          puts "SHA pinning OK: #{checked} external uses directive(s) across #{files.length} workflow file(s)"
           '
 
       - name: Validate documentation links and Orca Cloud listing
@@ -43,12 +77,13 @@ jobs:
         python-version: ["3.12", "3.13", "3.14"]
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -67,7 +102,7 @@ jobs:
 
       - name: Upload coverage to Codecov
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12' }}
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5.5.5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage.xml
@@ -83,10 +118,12 @@ jobs:
   ui-browser-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -96,7 +133,7 @@ jobs:
           python -m pip install --group dev --group ui -e .
 
       - name: Cache Playwright Chromium browser
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('pyproject.toml') }}
@@ -111,10 +148,12 @@ jobs:
   lint-and-typecheck:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
