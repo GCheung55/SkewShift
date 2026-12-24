@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
 import sys
+import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TextIO, cast
 
 from skewshift.gcode_processor import (
     BedBounds,
@@ -355,12 +357,11 @@ def render_config_ui_html(
 """
 
 
-def _unlink_silent(path: Path) -> None:
-    try:
-        if path.exists():
-            path.unlink()
-    except OSError:
-        pass
+def _unlink_silent(path: Path | None) -> None:
+    if path is None:
+        return
+    with contextlib.suppress(OSError):
+        path.unlink(missing_ok=True)
 
 
 class SkewShiftPipeline(_SlicingPipelineBase):
@@ -489,24 +490,36 @@ class SkewShiftPipeline(_SlicingPipelineBase):
             return self._recoverable_error(str(exc))
         processor = GCodeProcessor(processor_cfg)
 
-        tmp_path = gcode_path.with_name(f"{gcode_path.name}.skew.tmp")
+        tmp_path: Path | None = None
         try:
             with (
                 gcode_path.open("r", encoding="utf-8", errors="replace") as fin,
-                tmp_path.open("w", encoding="utf-8", newline="") as fout,
+                tempfile.NamedTemporaryFile(
+                    mode="w",
+                    encoding="utf-8",
+                    newline="",
+                    dir=gcode_path.parent,
+                    prefix=f".{gcode_path.name}.",
+                    suffix=".skew.tmp",
+                    delete=False,
+                ) as fout,
             ):
+                tmp_path = Path(fout.name)
                 stats = processor.process_stream(
                     fin,
-                    fout,
+                    cast(TextIO, fout),
                     cancel_check=cancel_check if callable(cancel_check) else None,
                 )
+                fout.flush()
+                os.fsync(fout.fileno())
             os.replace(tmp_path, gcode_path)
+            tmp_path = None
         except ProcessingCancelledError:
-            _unlink_silent(tmp_path)
             return orca.ExecutionResult.skipped("Cancelled")
         except (GCodeProcessingError, ValueError, OverflowError, OSError) as exc:
-            _unlink_silent(tmp_path)
             return self._recoverable_error(str(exc))
+        finally:
+            _unlink_silent(tmp_path)
 
         notes: list[str] = []
         if stats.out_of_bounds:
