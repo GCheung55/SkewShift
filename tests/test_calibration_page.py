@@ -219,3 +219,25 @@ def test_export_calibration_stls_and_manifold_geometry(tmp_path: Path) -> None:
         # Subsequent ready message includes already-exported stl_paths
         page.on_message({"type": "ready"})
         assert page.posted_messages[-1]["stl_paths"] == stl_paths
+
+
+def test_page_rejects_control_characters_in_profile_name(tmp_path: Path) -> None:
+    with install_orca_stub(tmp_path) as stub:
+        page = stub.get_capability(PAGE_NAME)
+        page.on_message(
+            {
+                "type": "save_profile",
+                "name": "printer-a\nM117 INERT_GCODE_MARKER",
+                "previous_name": None,
+                "profile": {
+                    "input_mode": "tangent",
+                    "factors": {"s_xy": 0.001, "s_xz": 0.0, "s_yz": 0.0},
+                },
+            }
+        )
+        msg = page.posted_messages[-1]
+        assert msg["type"] == "error"
+        assert msg["code"] == "validation_error"
+        assert msg["field"] == "name"
+        assert "control characters" in msg["message"]
+        assert ProfileStore(tmp_path).list_profile_names() == []

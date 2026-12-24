@@ -111,3 +111,30 @@ def test_cli_rejects_bgcode_missing_file_and_bad_bounds(
             ]
         )
     assert exc_info.value.code == 2
+
+
+def test_cli_rejects_profile_name_with_newline_injection(tmp_path: Path) -> None:
+    out_gcode = tmp_path / "injected_out.gcode"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "skewshift.gcode_processor",
+            "--input",
+            str(MARLIN_FIXTURE),
+            "--output",
+            str(out_gcode),
+            "--profile",
+            "cli-a\nM117 INERT_CLI_MARKER",
+            "--s-xy",
+            "0.001",
+        ],
+        cwd=REPO_ROOT,
+        env=_src_env(),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 1
+    assert "control characters" in proc.stderr
+    assert not out_gcode.exists()

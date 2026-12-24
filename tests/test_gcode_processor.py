@@ -369,3 +369,42 @@ def test_real_orcaslicer_bambu_and_unspaced_markers() -> None:
     nb_lines = out_non_bambu.splitlines()
     assert nb_lines.count("G1 X0 Y256 F12000") == 2
     assert "G1 X99.2800 Y200.0000 E1.00000" in nb_lines
+
+
+@pytest.mark.parametrize(
+    "bad_name",
+    [
+        "printer-a\nM117 INERT_GCODE_MARKER",
+        "printer-a\rM117 INERT_GCODE_MARKER",
+        "printer-a\x00M117",
+        "printer-a\u2028M117",
+        "   ",
+    ],
+)
+def test_processor_config_rejects_invalid_profile_name(bad_name: str) -> None:
+    with pytest.raises(ValueError, match="Profile name"):
+        ProcessorConfig(
+            profile_name=bad_name,
+            factors=SkewFactors(s_xy=0.001),
+            bed_bounds=BedBounds(0.0, 256.0, 0.0, 256.0),
+        )
+
+
+def test_process_stream_sanitizes_header_even_if_config_mutated() -> None:
+    cfg = ProcessorConfig(
+        profile_name="valid-printer",
+        factors=SkewFactors(s_xy=0.001),
+        bed_bounds=BedBounds(0.0, 256.0, 0.0, 256.0),
+    )
+    # Bypass frozen dataclass validation to verify defense-in-depth at the sink.
+    object.__setattr__(cfg, "profile_name", 'printer-a\r\nM117 INERT_GCODE_MARKER\u2028"quoted"')
+    out = io.StringIO()
+    GCodeProcessor(cfg).process_stream(io.StringIO("; LAYER_CHANGE\nG1 X100 Y100 Z0.2\n"), out)
+
+    lines = out.getvalue().splitlines()
+    assert lines[0].startswith("; SKEWSHIFT_APPLIED profile=")
+    assert "INERT_GCODE_MARKER" in lines[0]
+    assert "\r" not in lines[0] and "\n" not in lines[0] and "\u2028" not in lines[0]
+    # Line 2 must be the original input line, never an injected uncommented G-code command.
+    assert lines[1] == "; LAYER_CHANGE"
+    assert not any(line.lstrip().startswith("M117") for line in lines)

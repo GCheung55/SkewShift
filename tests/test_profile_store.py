@@ -182,3 +182,57 @@ def test_corrupt_or_unsupported_schema_is_preserved_without_overwrite(
 
     # Exact bytes on disk must remain untouched.
     assert target.read_text(encoding="utf-8") == raw_payload
+
+
+@pytest.mark.parametrize(
+    "bad_name",
+    [
+        "printer-a\nM117 INERT_GCODE_MARKER",
+        "printer-a\rM117 INERT_GCODE_MARKER",
+        "printer-a\r\nM117 INERT_GCODE_MARKER",
+        "printer-a\x00suffix",
+        "printer-a\tsuffix",
+        "printer-a\x1fsuffix",
+        "printer-a\x7fsuffix",
+        "printer-a\u0085M117 INERT",
+        "printer-a\u2028M117 INERT",
+        "printer-a\u2029M117 INERT",
+        "\nleading-newline",
+        "trailing-newline\n",
+    ],
+)
+def test_profile_name_rejects_control_chars_and_preserves_file_on_load(
+    tmp_path: Path, bad_name: str
+) -> None:
+    store = ProfileStore(tmp_path)
+    tangent_profile = {
+        "input_mode": "tangent",
+        "factors": {"s_xy": 0.001, "s_xz": 0.0, "s_yz": 0.0},
+    }
+
+    with pytest.raises(ProfileStoreError, match="control characters"):
+        store.upsert_profile(name=bad_name, profile=tangent_profile)
+
+    # Also ensure load() rejects crafted profiles.json without modifying bytes on disk.
+    raw_payload = json.dumps(
+        {
+            "schema_version": SCHEMA_VERSION,
+            "global_settings": DEFAULT_GLOBAL_SETTINGS,
+            "profiles": {bad_name: tangent_profile},
+        }
+    )
+    target = tmp_path / PROFILES_FILENAME
+    target.write_text(raw_payload, encoding="utf-8")
+
+    with pytest.raises(ProfileStoreError, match="control characters"):
+        store.load()
+
+    assert target.read_text(encoding="utf-8") == raw_payload
+
+
+def test_profile_name_preserves_printable_unicode_and_punctuation(tmp_path: Path) -> None:
+    store = ProfileStore(tmp_path)
+    name = "Voron 2.4 (PLA) — Café #1"
+    store.upsert_profile(f"  {name}  ", _diag_profile())
+    assert store.list_profile_names() == [name]
+    assert store.get_profile(name) is not None
