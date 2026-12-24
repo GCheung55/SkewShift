@@ -514,3 +514,88 @@ def test_pipeline_rejects_control_characters_in_config_and_profiles_json(tmp_pat
         assert "control characters" in res_store.message
         assert profiles_path.read_text(encoding="utf-8") == crafted_json
         assert gcode.read_text(encoding="utf-8") == original_gcode
+
+
+def test_pipeline_ignores_predictable_skew_tmp_symlink(tmp_path: Path) -> None:
+    storage_dir = tmp_path / "storage"
+    work_dir = tmp_path / "work"
+    outside_dir = tmp_path / "outside"
+    work_dir.mkdir()
+    outside_dir.mkdir()
+
+    _seed_profile(storage_dir, "Workshop-X1C", s_xy=0.002)
+
+    canary = outside_dir / "canary.txt"
+    canary.write_text("CANARY_UNMODIFIED\n", encoding="utf-8")
+
+    gcode_path = work_dir / "model.gcode"
+    gcode_path.write_text(
+        "; EXECUTABLE_BLOCK_START\n; LAYER_CHANGE\n"
+        "G1 X100 Y100 Z0.2 E1.0\n; EXECUTABLE_BLOCK_END\n",
+        encoding="utf-8",
+    )
+
+    predictable_tmp = work_dir / "model.gcode.skew.tmp"
+    predictable_tmp.symlink_to(canary)
+
+    with install_orca_stub(storage_dir) as stub:
+        cap = stub.get_capability(PIPELINE_NAME)
+        cap.save_config(json.dumps({"profile": "Workshop-X1C"}))
+        result = cap.execute(
+            SlicingPipelineContext(
+                gcode_path=gcode_path,
+                config_values={"printable_area": STANDARD_AREA},
+            )
+        )
+        assert result.status == PluginResult.Success
+        assert canary.read_text(encoding="utf-8") == "CANARY_UNMODIFIED\n"
+        assert not gcode_path.is_symlink()
+        assert gcode_path.read_text(encoding="utf-8").startswith(
+            '; SKEWSHIFT_APPLIED profile="Workshop-X1C"'
+        )
+        assert list(work_dir.glob(".*.skew.tmp")) == []
+
+
+def test_pipeline_cleans_up_exclusive_temp_files_on_error_and_creation_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    storage_dir = tmp_path / "storage"
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+
+    _seed_profile(storage_dir, "EdgeSkew", s_xy=-0.02, out_of_bounds_policy="error")
+
+    gcode_src = (
+        "; EXECUTABLE_BLOCK_START\n; LAYER_CHANGE\n"
+        "G1 X255.9 Y255.0 Z0.2 E1.0\n; EXECUTABLE_BLOCK_END\n"
+    )
+    gcode_path = work_dir / "edge.gcode"
+    gcode_path.write_text(gcode_src, encoding="utf-8")
+
+    with install_orca_stub(storage_dir) as stub:
+        cap = stub.get_capability(PIPELINE_NAME)
+        cap.save_config(json.dumps({"profile": "EdgeSkew"}))
+        ctx = SlicingPipelineContext(
+            gcode_path=gcode_path,
+            config_values={"printable_area": STANDARD_AREA},
+        )
+
+        # Processing failure cleans up any exclusive temp file.
+        res_err = cap.execute(ctx)
+        assert res_err.status == PluginResult.RecoverableError
+        assert list(work_dir.glob("*.skew.tmp")) == []
+        assert list(work_dir.glob(".*.skew.tmp")) == []
+        assert gcode_path.read_text(encoding="utf-8") == gcode_src
+
+        # Temp file creation failure before NamedTemporaryFile returns is handled cleanly.
+        import skewshift.skew_pipeline as skew_pipeline_mod
+
+        def _fail_named_temp(*_args: object, **_kwargs: object) -> object:
+            raise OSError("disk full")
+
+        monkeypatch.setattr(skew_pipeline_mod.tempfile, "NamedTemporaryFile", _fail_named_temp)
+        res_create_err = cap.execute(ctx)
+        assert res_create_err.status == PluginResult.RecoverableError
+        assert "disk full" in res_create_err.message
+        assert list(work_dir.glob(".*.skew.tmp")) == []
+        assert gcode_path.read_text(encoding="utf-8") == gcode_src
