@@ -7,7 +7,12 @@ import random
 
 import pytest
 
-from skewshift.arc_engine import linearize_arc
+from skewshift.arc_engine import (
+    MAX_ARC_RADIUS_MM,
+    MAX_ARC_SEGMENTS,
+    iter_linearized_arc,
+    linearize_arc,
+)
 
 
 def _max_chord_radial_error(
@@ -233,3 +238,176 @@ def test_seeded_property_arc_chord_and_e_conservation() -> None:
         if radius >= min_seg and radius * sweep_mag >= 2.0 * min_seg:
             err = _max_chord_radial_error(cx, cy, radius, x0, y0, verts)
             assert err <= tol + 1e-6
+
+
+@pytest.mark.parametrize(
+    "center_ij",
+    [
+        (1e8, 0.0),
+        (0.0, -1e8),
+        (1e308, 0.0),
+        (1e308, 1e308),
+    ],
+)
+def test_rejects_excessive_or_overflowing_ij_radius(center_ij: tuple[float, float]) -> None:
+    with pytest.raises(ValueError, match=r"exceeds maximum|overflow"):
+        linearize_arc(
+            start_xyz=(0.0, 0.0, 0.2),
+            end_xyz=(0.0, 0.0, 0.2),
+            center_ij=center_ij,
+            radius_r=None,
+            clockwise=True,
+            e_delta=0.0,
+            tolerance_mm=0.01,
+            min_segment_mm=0.05,
+        )
+
+
+@pytest.mark.parametrize("radius_r", [1e8, -1e8, 1e308, -1e308])
+def test_rejects_excessive_or_overflowing_r_radius(radius_r: float) -> None:
+    with pytest.raises(ValueError, match=r"exceeds maximum|overflow"):
+        linearize_arc(
+            start_xyz=(0.0, 0.0, 0.2),
+            end_xyz=(10.0, 0.0, 0.2),
+            center_ij=None,
+            radius_r=radius_r,
+            clockwise=False,
+            e_delta=0.0,
+            tolerance_mm=0.01,
+            min_segment_mm=0.05,
+        )
+
+
+def test_rejects_segment_count_exceeding_cap() -> None:
+    # Full circle at MAX_ARC_RADIUS_MM with 0.01 mm tolerance requires ~22,215 > MAX_ARC_SEGMENTS
+    with pytest.raises(ValueError, match="exceeding maximum allowed"):
+        linearize_arc(
+            start_xyz=(0.0, 0.0, 0.2),
+            end_xyz=(0.0, 0.0, 0.2),
+            center_ij=(MAX_ARC_RADIUS_MM, 0.0),
+            radius_r=None,
+            clockwise=True,
+            e_delta=0.0,
+            tolerance_mm=0.01,
+            min_segment_mm=0.05,
+        )
+
+    # Custom max_segments cap is also enforced before allocation
+    with pytest.raises(ValueError, match="exceeding maximum allowed"):
+        linearize_arc(
+            start_xyz=(10.0, 0.0, 0.2),
+            end_xyz=(0.0, 10.0, 0.2),
+            center_ij=(-10.0, 0.0),
+            radius_r=None,
+            clockwise=False,
+            e_delta=1.0,
+            tolerance_mm=0.01,
+            min_segment_mm=0.05,
+            max_segments=5,
+        )
+
+
+def test_overflow_guards_convert_numeric_overflow_to_value_error() -> None:
+    # Even if max_radius_mm is raised, radius * abs_sweep overflow must raise ValueError,
+    # never OverflowError.
+    with pytest.raises(ValueError, match="overflow"):
+        linearize_arc(
+            start_xyz=(0.0, 0.0, 0.2),
+            end_xyz=(0.0, 0.0, 0.2),
+            center_ij=(1e308, 0.0),
+            radius_r=None,
+            clockwise=True,
+            e_delta=0.0,
+            tolerance_mm=0.01,
+            min_segment_mm=0.05,
+            max_radius_mm=1e308,
+        )
+
+    # R-format at 1e200 avoids r_abs * r_abs OverflowError via factored h computation.
+    verts_huge = linearize_arc(
+        start_xyz=(0.0, 0.0, 0.2),
+        end_xyz=(10.0, 0.0, 0.2),
+        center_ij=None,
+        radius_r=1e200,
+        clockwise=False,
+        e_delta=0.0,
+        tolerance_mm=0.01,
+        min_segment_mm=0.05,
+        max_radius_mm=1e200,
+    )
+    assert verts_huge == [(10.0, 0.0, 0.2, 0.0)]
+
+    # R-format at 1e308 with raised cap converts arc_len overflow to ValueError, not OverflowError.
+    with pytest.raises(ValueError, match="overflow"):
+        linearize_arc(
+            start_xyz=(0.0, 0.0, 0.2),
+            end_xyz=(10.0, 0.0, 0.2),
+            center_ij=None,
+            radius_r=1e308,
+            clockwise=False,
+            e_delta=0.0,
+            tolerance_mm=0.01,
+            min_segment_mm=0.05,
+            max_radius_mm=1e308,
+        )
+
+
+def test_shallow_large_radius_arc_preserves_valid_behavior() -> None:
+    # A shallow 100 mm chord on a 100,000 mm radius circle needs only a few segments.
+    radius = 100_000.0
+    half_chord = 50.0
+    h = math.sqrt(radius * radius - half_chord * half_chord)
+    verts_ij = linearize_arc(
+        start_xyz=(0.0, 0.0, 0.2),
+        end_xyz=(100.0, 0.0, 0.2),
+        center_ij=(half_chord, -h),
+        radius_r=None,
+        clockwise=True,
+        e_delta=2.0,
+        tolerance_mm=0.01,
+        min_segment_mm=0.05,
+    )
+    assert 1 <= len(verts_ij) <= 10
+    assert verts_ij[-1] == (100.0, 0.0, 0.2, 2.0)
+
+    verts_r = linearize_arc(
+        start_xyz=(0.0, 0.0, 0.2),
+        end_xyz=(100.0, 0.0, 0.2),
+        center_ij=None,
+        radius_r=radius,
+        clockwise=True,
+        e_delta=2.0,
+        tolerance_mm=0.01,
+        min_segment_mm=0.05,
+    )
+    assert 1 <= len(verts_r) <= 10
+    assert verts_r[-1] == (100.0, 0.0, 0.2, 2.0)
+
+
+def test_iter_linearized_arc_validates_eagerly_and_matches_linearize_arc() -> None:
+    # Validation must happen on call, before next() is ever invoked.
+    with pytest.raises(ValueError, match="exceeds maximum"):
+        iter_linearized_arc(
+            start_xyz=(0.0, 0.0, 0.2),
+            end_xyz=(0.0, 0.0, 0.2),
+            center_ij=(1e8, 0.0),
+            radius_r=None,
+            clockwise=True,
+            e_delta=0.0,
+            tolerance_mm=0.01,
+            min_segment_mm=0.05,
+        )
+
+    args = (
+        (10.0, 0.0, 0.2),
+        (0.0, 10.0, 0.4),
+        (-10.0, 0.0),
+        None,
+        False,
+        1.5,
+        0.01,
+        0.05,
+    )
+    it = iter_linearized_arc(*args)
+    assert list(it) == linearize_arc(*args)
+    assert MAX_ARC_SEGMENTS == 10_000

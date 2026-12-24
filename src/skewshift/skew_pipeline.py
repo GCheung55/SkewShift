@@ -504,7 +504,7 @@ class SkewShiftPipeline(_SlicingPipelineBase):
         except ProcessingCancelledError:
             _unlink_silent(tmp_path)
             return orca.ExecutionResult.skipped("Cancelled")
-        except (GCodeProcessingError, ValueError, OSError) as exc:
+        except (GCodeProcessingError, ValueError, OverflowError, OSError) as exc:
             _unlink_silent(tmp_path)
             return self._recoverable_error(str(exc))
 
