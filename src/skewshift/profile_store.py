@@ -335,6 +335,8 @@ class ProfileStore:
         name: str,
         profile: dict[str, Any],
         previous_name: str | None = None,
+        *,
+        allow_overwrite: bool = True,
     ) -> dict[str, Any]:
         """Create, update, or rename a validated profile atomically."""
         clean_name = validate_profile_name(name)
@@ -352,6 +354,8 @@ class ProfileStore:
             if clean_name in profiles:
                 raise ProfileStoreError(f"Profile {clean_name!r} already exists")
             del profiles[clean_prev]
+        elif clean_prev is None and not allow_overwrite and clean_name in profiles:
+            raise ProfileStoreError(f"Profile {clean_name!r} already exists")
 
         profiles[clean_name] = validate_and_normalize_profile(profile)
         self._write_atomic(data)

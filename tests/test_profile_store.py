@@ -94,6 +94,9 @@ def test_rename_and_delete_profiles(tmp_path: Path) -> None:
     with pytest.raises(ProfileStoreError, match="already exists"):
         store.upsert_profile("OtherName", _diag_profile(), previous_name="OldName")
 
+    with pytest.raises(ProfileStoreError, match="already exists"):
+        store.upsert_profile("OtherName", _diag_profile(), allow_overwrite=False)
+
     store.upsert_profile(
         "RenamedName", _diag_profile(ac=141.6, bd=141.2, ad=None), previous_name="OldName"
     )

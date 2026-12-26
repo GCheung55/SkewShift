@@ -241,3 +241,41 @@ def test_page_rejects_control_characters_in_profile_name(tmp_path: Path) -> None
         assert msg["field"] == "name"
         assert "control characters" in msg["message"]
         assert ProfileStore(tmp_path).list_profile_names() == []
+
+
+def test_page_rejects_new_profile_collision_when_allow_overwrite_false(tmp_path: Path) -> None:
+    with install_orca_stub(tmp_path) as stub:
+        page = stub.get_capability(PAGE_NAME)
+        page.on_message(
+            {
+                "type": "save_profile",
+                "name": "Existing",
+                "previous_name": None,
+                "allow_overwrite": False,
+                "profile": {
+                    "input_mode": "tangent",
+                    "factors": {"s_xy": 0.001, "s_xz": 0.0, "s_yz": 0.0},
+                },
+            }
+        )
+        assert page.posted_messages[-1]["type"] == "state_sync"
+
+        page.on_message(
+            {
+                "type": "save_profile",
+                "name": "Existing",
+                "previous_name": None,
+                "allow_overwrite": False,
+                "profile": {
+                    "input_mode": "tangent",
+                    "factors": {"s_xy": 0.004, "s_xz": 0.0, "s_yz": 0.0},
+                },
+            }
+        )
+        err = page.posted_messages[-1]
+        assert err["type"] == "error"
+        assert err["code"] == "validation_error"
+        assert err["field"] == "name"
+        saved = ProfileStore(tmp_path).get_profile("Existing")
+        assert saved is not None
+        assert saved["factors"]["s_xy"] == 0.001
