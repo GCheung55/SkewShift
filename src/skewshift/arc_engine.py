@@ -8,6 +8,9 @@ from collections.abc import Iterator
 _ZERO_RADIUS_EPS = 1e-7
 _FULL_CIRCLE_EPS = 1e-5
 _ROUNDING_CHORD_TOL = 1e-4
+_IJ_RADIUS_ABS_TOL = 5e-3
+_IJ_RADIUS_REL_TOL = 1e-4
+_IJ_RADIUS_MAX_TOL = 5e-2
 
 MAX_ARC_RADIUS_MM = 1_000_000.0
 MAX_ARC_SEGMENTS = 10_000
@@ -67,15 +70,31 @@ def _resolve_center_ij(
         raise ValueError("Arc relative endpoint coordinates overflowed")
 
     theta_start = math.atan2(dy0, dx0)
+    r_end = math.hypot(dx1, dy1)
+    if not math.isfinite(r_end):
+        raise ValueError("Arc end radius overflowed")
+    radius_tol = max(_IJ_RADIUS_ABS_TOL, min(_IJ_RADIUS_MAX_TOL, _IJ_RADIUS_REL_TOL * radius))
+    radius_diff = abs(r_end - radius)
+    if radius_diff > radius_tol:
+        raise ValueError(
+            f"Inconsistent I/J arc radii: start R={radius:.6f} mm, end R={r_end:.6f} mm "
+            f"(diff={radius_diff:.6f} mm > {radius_tol:.6f} mm)"
+        )
 
     chord = math.hypot(dx, dy)
     if not math.isfinite(chord):
         raise ValueError("Arc chord length overflowed")
-    if radius > _FULL_CIRCLE_EPS and chord <= _FULL_CIRCLE_EPS:
-        delta_phi = -2.0 * math.pi if clockwise else 2.0 * math.pi
+    if chord <= _FULL_CIRCLE_EPS:
+        if radius > _FULL_CIRCLE_EPS:
+            delta_phi = -2.0 * math.pi if clockwise else 2.0 * math.pi
+        else:
+            delta_phi = 0.0
     else:
         theta_end = math.atan2(dy1, dx1)
-        delta_phi = _wrap_sweep(theta_start, theta_end, clockwise)
+        if abs(theta_end - theta_start) <= 1e-12:
+            delta_phi = 0.0
+        else:
+            delta_phi = _wrap_sweep(theta_start, theta_end, clockwise)
 
     return cx, cy, radius, theta_start, delta_phi
 
@@ -147,8 +166,11 @@ def _resolve_center_r(
         raise ValueError(f"Arc radius {radius:g} mm exceeds maximum allowed {max_radius_mm:g} mm")
 
     theta_start = math.atan2(dy0, dx0)
-    theta_end = math.atan2(dy1, dx1)
-    delta_phi = _wrap_sweep(theta_start, theta_end, clockwise)
+    if h == 0.0:
+        delta_phi = -math.pi if clockwise else math.pi
+    else:
+        theta_end = math.atan2(dy1, dx1)
+        delta_phi = _wrap_sweep(theta_start, theta_end, clockwise)
     return cx, cy, radius, theta_start, delta_phi
 
 
