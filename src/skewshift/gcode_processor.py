@@ -16,8 +16,11 @@ from skewshift.arc_engine import iter_linearized_arc
 from skewshift.math_skew import SkewFactors, compensate_point, validate_skew_factors
 from skewshift.profile_store import ProfileStoreError, validate_profile_name
 
-_TOKEN_RE = re.compile(r"([A-Za-z])\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))")
+_TOKEN_RE = re.compile(r"(?<![A-Za-z_])([A-Za-z])\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))")
 _GM_OPCODE_RE = re.compile(r"^([GM])0*(\d+)", re.IGNORECASE)
+_M_OPCODE_RE = re.compile(r"^M0*(\d+(?:\.\d+)?)(?![A-Za-z0-9_.])", re.IGNORECASE)
+_G28_AXIS_RE = re.compile(r"(?<![A-Za-z_])([XYZ])(?![A-Za-z_])", re.IGNORECASE)
+_G28_PREFIX_RE = re.compile(r"^G0*28(?![\d.])", re.IGNORECASE)
 _PAREN_COMMENT_RE = re.compile(r"\([^)]*\)")
 _LEADING_N_RE = re.compile(r"^\s*N\d+\s*", re.IGNORECASE)
 _CHECKSUM_RE = re.compile(r"\*\d+\s*$")
@@ -208,6 +211,14 @@ def _fmt_e(val: float) -> str:
     return f"{rounded:.5f}"
 
 
+def _fmt_fixed(val: float, decimals: int = 6) -> str:
+    rounded = round(val, decimals)
+    if rounded == 0.0:
+        rounded = 0.0
+    text = f"{rounded:.{decimals}f}".rstrip("0").rstrip(".")
+    return text if text and text != "-0" else "0"
+
+
 class GCodeProcessor:
     """Streaming single-pass G-code skew compensator."""
 
@@ -361,6 +372,7 @@ class GCodeProcessor:
         raw_line: str,
         cmd: str,
         params: dict[str, float],
+        extra_tokens: list[tuple[str, str]],
         comment_part: str,
         eol: str,
         out_stream: TextIO,
@@ -381,10 +393,21 @@ class GCodeProcessor:
 
         if not st.is_skew_active() or st.x is None or st.y is None:
             out_stream.write(raw_line)
-            st.emitted_x = st.x
-            st.emitted_y = st.y
-            st.emitted_z = st.z
-            if has_x or has_y or not st.is_skew_active():
+            if st.abs_xyz:
+                if has_x:
+                    st.emitted_x = params["X"]
+                if has_y:
+                    st.emitted_y = params["Y"]
+                if has_z:
+                    st.emitted_z = params["Z"]
+            else:
+                if has_x and st.emitted_x is not None:
+                    st.emitted_x += params["X"]
+                if has_y and st.emitted_y is not None:
+                    st.emitted_y += params["Y"]
+                if has_z and st.emitted_z is not None:
+                    st.emitted_z += params["Z"]
+            if has_x or has_y:
                 st.emitted_was_skewed = False
             return
 
@@ -419,11 +442,13 @@ class GCodeProcessor:
             y_emit = float(y_str)
             parts = [cmd, f"X{x_str}", f"Y{y_str}"]
             if has_z:
-                parts.append(f"Z{params['Z']:g}")
+                parts.append(f"Z{_fmt_fixed(params['Z'])}")
             if has_e:
                 parts.append(f"E{_fmt_e(params['E'])}")
             if "F" in params:
-                parts.append(f"F{params['F']:g}")
+                parts.append(f"F{_fmt_fixed(params['F'])}")
+            for letter, num_str in extra_tokens:
+                parts.append(f"{letter}{num_str}")
 
             self._record_emitted_xy(st, x_emit, y_emit)
             self._emit_line(out_stream, " ".join(parts), comment_part, eol)
@@ -463,11 +488,13 @@ class GCodeProcessor:
         dy_emit = float(dy_str)
         parts = [cmd, f"X{dx_str}", f"Y{dy_str}"]
         if has_z:
-            parts.append(f"Z{params['Z']:g}")
+            parts.append(f"Z{_fmt_fixed(params['Z'])}")
         if has_e:
             parts.append(f"E{_fmt_e(params['E'])}")
         if "F" in params:
-            parts.append(f"F{params['F']:g}")
+            parts.append(f"F{_fmt_fixed(params['F'])}")
+        for letter, num_str in extra_tokens:
+            parts.append(f"{letter}{num_str}")
 
         new_emitted_x = st.emitted_x + dx_emit
         new_emitted_y = st.emitted_y + dy_emit
@@ -533,8 +560,22 @@ class GCodeProcessor:
                 st.z = z1
             if has_e:
                 st.e = params["E"] if st.abs_e else st.e + params["E"]
-            st.emitted_x, st.emitted_y, st.emitted_z = st.x, st.y, st.z
-            st.emitted_was_skewed = False
+            if st.abs_xyz:
+                if "X" in params:
+                    st.emitted_x = params["X"]
+                if "Y" in params:
+                    st.emitted_y = params["Y"]
+                if "Z" in params:
+                    st.emitted_z = params["Z"]
+            else:
+                if "X" in params and st.emitted_x is not None:
+                    st.emitted_x += params["X"]
+                if "Y" in params and st.emitted_y is not None:
+                    st.emitted_y += params["Y"]
+                if "Z" in params and st.emitted_z is not None:
+                    st.emitted_z += params["Z"]
+            if "X" in params or "Y" in params:
+                st.emitted_was_skewed = False
             out_stream.write(raw_line)
             return
 
@@ -620,7 +661,7 @@ class GCodeProcessor:
                     prev_cum_e = cum_e
 
                 if idx == 0 and f_val is not None:
-                    parts.append(f"F{f_val:g}")
+                    parts.append(f"F{_fmt_fixed(f_val)}")
 
                 line_comment = comment_part if idx == 0 else ""
                 self._emit_line(out_stream, " ".join(parts), line_comment, eol or "\n")
@@ -665,7 +706,24 @@ class GCodeProcessor:
         if gm_match is None:
             out_stream.write(raw_line)
             return
-        if gm_match.group(1).upper() == "M" and int(gm_match.group(2)) in (117, 118, 1002):
+        if gm_match.group(1).upper() == "M":
+            m_match = _M_OPCODE_RE.match(first_word)
+            if m_match is not None:
+                m_num = float(m_match.group(1))
+                if math.isclose(m_num, 82.0, abs_tol=1e-6):
+                    st.abs_e = True
+                elif math.isclose(m_num, 83.0, abs_tol=1e-6):
+                    st.abs_e = False
+                elif math.isclose(m_num, 620.0, abs_tol=1e-6) and st.region == "BODY":
+                    st.in_toolchange = True
+                    st.toolchange_mode = "m620"
+                elif (
+                    math.isclose(m_num, 621.0, abs_tol=1e-6)
+                    and st.region == "BODY"
+                    and st.toolchange_mode == "m620"
+                ):
+                    st.in_toolchange = False
+                    st.toolchange_mode = "none"
             out_stream.write(raw_line)
             return
 
@@ -677,7 +735,7 @@ class GCodeProcessor:
         # Scan modal/control codes and gather parameters.
         motion_cmd: str | None = None
         params: dict[str, float] = {}
-        handled_special = False
+        extra_tokens: list[tuple[str, str]] = []
 
         for letter, num_str in tokens:
             if letter == "G":
@@ -716,43 +774,28 @@ class GCodeProcessor:
                 if g_num in (0.0, 1.0, 2.0, 3.0):
                     motion_cmd = f"G{int(g_num)}"
                     continue
-            elif letter == "M":
-                m_num = float(num_str)
-                if math.isclose(m_num, 82.0, abs_tol=1e-6):
-                    st.abs_e = True
-                    handled_special = True
-                elif math.isclose(m_num, 83.0, abs_tol=1e-6):
-                    st.abs_e = False
-                    handled_special = True
-                elif math.isclose(m_num, 620.0, abs_tol=1e-6) and st.region == "BODY":
-                    st.in_toolchange = True
-                    st.toolchange_mode = "m620"
-                    handled_special = True
-                elif math.isclose(m_num, 621.0, abs_tol=1e-6) and st.region == "BODY":
-                    if st.toolchange_mode == "m620":
-                        st.in_toolchange = False
-                        st.toolchange_mode = "none"
-                    handled_special = True
-            elif motion_cmd in ("G0", "G1", "G2", "G3", "G92", "G28") and letter in (
-                "X",
-                "Y",
-                "Z",
-                "E",
-                "F",
-                "I",
-                "J",
-                "R",
-            ):
-                params[letter] = float(num_str)
+            elif motion_cmd in ("G0", "G1", "G2", "G3", "G92", "G28"):
+                if letter in ("X", "Y", "Z", "E", "F", "I", "J", "R"):
+                    params[letter] = float(num_str)
+                elif motion_cmd in ("G2", "G3"):
+                    if letter == "P" and not math.isclose(float(num_str), 1.0, abs_tol=1e-6):
+                        raise GCodeProcessingError(
+                            f"Unsupported multi-turn arc parameter P{num_str} on line {line_no}"
+                        )
+                    if letter == "K":
+                        raise GCodeProcessingError(
+                            f"Unsupported arc parameter K{num_str} on line {line_no}"
+                        )
+                elif motion_cmd in ("G0", "G1"):
+                    extra_tokens.append((letter, num_str))
 
         if motion_cmd is None:
-            _ = handled_special
             out_stream.write(raw_line)
             return
 
         if motion_cmd in ("G0", "G1"):
             self._handle_linear_move(
-                st, raw_line, motion_cmd, params, comment_part, eol, out_stream
+                st, raw_line, motion_cmd, params, extra_tokens, comment_part, eol, out_stream
             )
             return
 
@@ -771,46 +814,51 @@ class GCodeProcessor:
             return
 
         if motion_cmd == "G92":
-            if st.is_skew_active() and ("X" in params or "Y" in params):
+            if st.region == "BODY" and ("X" in params or "Y" in params):
                 raise GCodeProcessingError(
                     f"Unsupported mid-body G92 X/Y origin reset on line {line_no}"
                 )
+            if (
+                st.region == "BODY"
+                and "Z" in params
+                and (self.config.factors.s_xz != 0.0 or self.config.factors.s_yz != 0.0)
+            ):
+                raise GCodeProcessingError(
+                    f"Unsupported mid-body G92 Z reset with non-zero XZ/YZ skew on line {line_no}"
+                )
             if "E" in params:
                 st.e = params["E"]
-            if not st.is_skew_active():
-                if "X" in params:
-                    st.x = params["X"]
-                    st.emitted_x = params["X"]
-                    st.emitted_was_skewed = False
-                if "Y" in params:
-                    st.y = params["Y"]
-                    st.emitted_y = params["Y"]
-                    st.emitted_was_skewed = False
-                if "Z" in params:
-                    st.z = params["Z"]
-                    st.emitted_z = params["Z"]
+            if "X" in params:
+                st.x = params["X"]
+                st.emitted_x = params["X"]
+                st.emitted_was_skewed = False
+            if "Y" in params:
+                st.y = params["Y"]
+                st.emitted_y = params["Y"]
+                st.emitted_was_skewed = False
+            if "Z" in params:
+                st.z = params["Z"]
+                st.emitted_z = params["Z"]
             out_stream.write(raw_line)
             return
 
         if motion_cmd == "G28":
-            any_axis = any(
-                axis in params or any(t[0] == axis for t in tokens) for axis in ("X", "Y", "Z")
-            )
-            if not any_axis:
+            g28_rest = _G28_PREFIX_RE.sub("", code_clean, count=1)
+            homed_axes = {m.group(1).upper() for m in _G28_AXIS_RE.finditer(g28_rest)}
+            if not homed_axes:
                 st.x = st.y = st.z = None
                 st.emitted_x = st.emitted_y = st.emitted_z = None
                 st.emitted_was_skewed = False
             else:
-                token_letters = {t[0] for t in tokens}
-                if "X" in token_letters:
+                if "X" in homed_axes:
                     st.x = None
                     st.emitted_x = None
                     st.emitted_was_skewed = False
-                if "Y" in token_letters:
+                if "Y" in homed_axes:
                     st.y = None
                     st.emitted_y = None
                     st.emitted_was_skewed = False
-                if "Z" in token_letters:
+                if "Z" in homed_axes:
                     st.z = None
                     st.emitted_z = None
             out_stream.write(raw_line)
