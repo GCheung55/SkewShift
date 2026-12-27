@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import runpy
 import subprocess
 import sys
 import tomllib
@@ -11,8 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from skewshift import __version__
-from skewshift.gcode_processor import main
+from skewshift import __version__, cli
+from skewshift.cli import main
+from skewshift.gcode_processor import main as legacy_main
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MARLIN_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "marlin.gcode"
@@ -29,7 +31,7 @@ def _src_env() -> dict[str, str]:
 def test_pyproject_declares_skewshift_script_entrypoint() -> None:
     with (REPO_ROOT / "pyproject.toml").open("rb") as f:
         data = tomllib.load(f)
-    assert data["project"]["scripts"]["skewshift"] == "skewshift.gcode_processor:main"
+    assert data["project"]["scripts"]["skewshift"] == "skewshift.cli:main"
 
 
 def test_python_m_skewshift_version_and_gcode_processing(tmp_path: Path) -> None:
@@ -42,6 +44,16 @@ def test_python_m_skewshift_version_and_gcode_processing(tmp_path: Path) -> None
         check=True,
     )
     assert ver_proc.stdout.strip() == f"skewshift {__version__}"
+
+    cli_ver_proc = subprocess.run(
+        [sys.executable, "-m", "skewshift.cli", "--version"],
+        cwd=REPO_ROOT,
+        env=_src_env(),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert cli_ver_proc.stdout.strip() == f"skewshift {__version__}"
 
     out_gcode = tmp_path / "marlin_out.gcode"
     run_proc = subprocess.run(
@@ -120,7 +132,7 @@ def test_cli_rejects_profile_name_with_newline_injection(tmp_path: Path) -> None
         [
             sys.executable,
             "-m",
-            "skewshift.gcode_processor",
+            "skewshift.cli",
             "--input",
             str(MARLIN_FIXTURE),
             "--output",
@@ -205,3 +217,79 @@ def test_cli_applied_marker_is_line_anchored_and_handles_bom(tmp_path: Path) -> 
     bom_out = tmp_path / "bom_out.gcode"
     assert main(["--input", str(bom_applied), "--output", str(bom_out), "--s-xy", "0.002"]) == 1
     assert not bom_out.exists()
+
+
+def test_cli_bounds_value_error_verify_idempotent_failure_legacy_and_main(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Non-float --bounds exits with code 2.
+    with pytest.raises(SystemExit) as exc_info:
+        main(
+            [
+                "--input",
+                str(MARLIN_FIXTURE),
+                "--output",
+                str(tmp_path / "bad_bounds.gcode"),
+                "--bounds",
+                "0,abc,0,256",
+            ]
+        )
+    assert exc_info.value.code == 2
+
+    # --verify-idempotent failure branch returns 1 with diagnostic on stderr.
+    out_missing_hdr = tmp_path / "no_hdr.gcode"
+
+    def fake_rewrite(_proc: object, _inp: Path, outp: Path) -> str:
+        outp.write_text("G1 X10 Y10\n", encoding="utf-8")
+        return "fake"
+
+    monkeypatch.setattr(cli, "rewrite_gcode_atomic", fake_rewrite)
+    rc_idem = main(
+        [
+            "--input",
+            str(MARLIN_FIXTURE),
+            "--output",
+            str(out_missing_hdr),
+            "--verify-idempotent",
+        ]
+    )
+    assert rc_idem == 1
+    assert "Idempotency check failed" in capsys.readouterr().err
+    monkeypatch.undo()
+
+    # Backwards-compatible gcode_processor.main delegate works identically.
+    legacy_out = tmp_path / "legacy.gcode"
+    assert (
+        legacy_main(
+            ["--input", str(MARLIN_FIXTURE), "--output", str(legacy_out), "--s-xy", "0.002"]
+        )
+        == 0
+    )
+    assert legacy_out.read_text(encoding="utf-8").startswith("; SKEWSHIFT_APPLIED ")
+
+    # In-process execution covers __main__ guard without RuntimeWarning.
+    mod_out = tmp_path / "mod_main.gcode"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["skewshift", "--input", str(MARLIN_FIXTURE), "--output", str(mod_out), "--s-xy", "0.002"],
+    )
+    with pytest.raises(SystemExit) as mod_exit:
+        runpy.run_path(cli.__file__, run_name="__main__")
+    assert mod_exit.value.code == 0
+    assert mod_out.read_text(encoding="utf-8").startswith("; SKEWSHIFT_APPLIED ")
+
+    # In-process execution of __main__.py covers package entrypoint import.
+    pkg_out = tmp_path / "pkg_main.gcode"
+    pkg_main_path = REPO_ROOT / "src" / "skewshift" / "__main__.py"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["skewshift", "--input", str(MARLIN_FIXTURE), "--output", str(pkg_out), "--s-xy", "0.002"],
+    )
+    with pytest.raises(SystemExit) as pkg_exit:
+        runpy.run_path(str(pkg_main_path), run_name="__main__")
+    assert pkg_exit.value.code == 0
+    assert pkg_out.read_text(encoding="utf-8").startswith("; SKEWSHIFT_APPLIED ")

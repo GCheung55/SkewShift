@@ -9,6 +9,20 @@ from pathlib import Path
 
 import pytest
 
+from skewshift.gcode_lexer import (
+    detect_firmware_skew,
+    extract_g28_axes,
+    extract_role_name,
+    fmt_e,
+    fmt_fixed,
+    fmt_xyz,
+    parse_gm_opcode,
+    parse_m_opcode,
+    parse_tokens,
+    sanitize_header_profile_name,
+    split_line,
+    strip_lexical_wrappers,
+)
 from skewshift.gcode_processor import (
     BedBounds,
     GCodeProcessingError,
@@ -653,3 +667,46 @@ def test_utf8_bom_stripped_and_applied_marker_anchored() -> None:
 
     assert has_applied_marker(b"; note: checks for ; SKEWSHIFT_APPLIED\n") is False
     assert has_applied_marker(b'\xef\xbb\xbf; SKEWSHIFT_APPLIED profile="x"\n') is True
+
+
+def test_gcode_lexer_helpers_cover_eol_markers_and_formatting() -> None:
+    assert split_line("G1 X1 ; note\r\n") == ("G1 X1 ", "; note", "\r\n")
+    assert split_line("G1 X1\n") == ("G1 X1", "", "\n")
+    assert split_line("G1 X1 ; note") == ("G1 X1 ", "; note", "")
+    assert split_line("G1 X1") == ("G1 X1", "", "")
+
+    assert strip_lexical_wrappers("N10 G1 (fast) X10*42") == "G1   X10"
+    assert parse_tokens("G1x10.5 y-2") == [("G", "1"), ("X", "10.5"), ("Y", "-2")]
+    assert parse_gm_opcode("G01") is not None
+    assert parse_gm_opcode("T0") is None
+    assert parse_m_opcode("M620.1") is not None
+    assert parse_m_opcode("M620foo") is None
+    assert extract_g28_axes("G28 X Z") == {"X", "Z"}
+    assert extract_g28_axes("G28") == set()
+
+    assert detect_firmware_skew("") is None
+    assert detect_firmware_skew("SET_SKEW XY=141.5,141.3,100") == "SET_SKEW"
+    assert detect_firmware_skew("SET_SKEW CLEAR=1") is None
+    assert detect_firmware_skew("SKEW_PROFILE LOAD=default") == "SKEW_PROFILE"
+    assert detect_firmware_skew("M852 I0.001") == "M852"
+    assert detect_firmware_skew("G1 X0 Y0") is None
+
+    assert sanitize_header_profile_name('lab\n"a"') == "lab 'a'"
+    assert extract_role_name("TYPE:INNER WALL") == "INNER WALL"
+    assert extract_role_name("FEATURE: OUTER WALL") == "OUTER WALL"
+    assert extract_role_name("LAYER_CHANGE") is None
+
+    assert fmt_xyz(-0.00001) == "0.0000"
+    assert fmt_e(-0.000001) == "0.00000"
+    assert fmt_fixed(-0.0000001) == "0"
+    assert fmt_fixed(12.345000) == "12.345"
+
+
+def test_relative_helical_arc_formats_dx_dy_and_z_steps() -> None:
+    gcode = "; LAYER_CHANGE\nG90\nM83\nG1 X100 Y100 Z0.2\nG91\nG2 X10 Y0 Z0.4 I5 J0 E0.5 F1200\n"
+    out_txt, stats = _run(gcode, s_xy=0.01, s_xz=0.0, s_yz=0.0)
+    assert stats.arcs_linearized == 1  # type: ignore[attr-defined]
+    arc_lines = [line for line in out_txt.splitlines() if line.startswith("G1 X") and " E" in line]
+    assert len(arc_lines) >= 2
+    assert all(" Z" in line for line in arc_lines)
+    assert arc_lines[0].endswith("F1200")

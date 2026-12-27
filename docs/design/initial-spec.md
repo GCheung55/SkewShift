@@ -47,11 +47,14 @@ SkewShift/
 │       ├── py.typed                             # PEP 561 inline typing marker
 │       ├── math_skew.py                         # Diagonal/angle/tangent math & 3D inverse shear
 │       ├── arc_engine.py                        # G17 G2/G3 -> G1 chord-error linearization
-│       ├── gcode_processor.py                   # Streaming G-code parser, state invariants & CLI main()
+│       ├── gcode_lexer.py                       # Stateless G-code lexical parsing & formatting helpers
+│       ├── gcode_processor.py                   # Streaming G-code parser, state invariants & atomic rewrite
+│       ├── cli.py                               # Standalone `skewshift` CLI main()
 │       ├── profile_store.py                     # Atomic JSON persistence in plugin.storage()
 │       ├── skew_pipeline.py                     # SlicingPipelineCapabilityBase + PluginConfig UI
 │       ├── calibration_page.py                  # PagesPluginCapabilityBase UI + message handlers
 │       ├── ui/
+│       │   ├── config.html                      # Self-contained HTML/CSS/JS template for PluginConfig UI
 │       │   └── page.html                        # Self-contained HTML/CSS/JS bundle for orca.pages
 │       └── assets/
 │           ├── calibration_xy_100mm.stl         # Pre-built 100 mm XY calibration frame
@@ -249,17 +252,17 @@ Named profiles and global settings are stored at `<orca.host.plugin.storage()>/p
    - If all factors are zero (`s_xy == s_xz == s_yz == 0.0`): return `orca.ExecutionResult.skipped("Zero skew factors")`.
 2. **Pre-flight scan (first 4 KB of `ctx.gcode_path`):**
    - Read bytes `0..4095`. If bytes `0..3 == b"GCDE"` (`.bgcode` binary G-code), return `orca.ExecutionResult.failure(orca.PluginResult.RecoverableError, "Binary G-code is enabled; disable it to use SkewShift compensation.")`.
-   - If `; SKEWSHIFT_APPLIED` is present in the 4 KB head, return `orca.ExecutionResult.skipped("Already skew-compensated")`.
+   - If a line-start `; SKEWSHIFT_APPLIED` marker (allowing an optional leading UTF-8 BOM) is present in the 4 KB head, return `orca.ExecutionResult.skipped("Already skew-compensated")`.
 3. **Bed bounds resolution:**
    - Parse `ctx.config_value("printable_area")` (list of `"x,y"` polygon points) into `BedBounds(min_x, max_x, min_y, max_y)` and XY pivot `((min_x + max_x) / 2.0, (min_y + max_y) / 2.0)`. If unavailable or malformed, return `orca.ExecutionResult.failure(orca.PluginResult.RecoverableError, ...)`.
 4. **Single-pass streaming transform:**
-   - Open `ctx.gcode_path` for reading (UTF-8, `errors="replace"`) and `<gcode_path>.skew.tmp` for writing.
+   - Open `ctx.gcode_path` for reading (`encoding="utf-8-sig"`, `errors="replace"`; `process_stream()` also strips a leading `\ufeff` on line 1) and a sibling temporary file `.<name>.<rand>.skew.tmp` via `rewrite_gcode_atomic()` for writing.
    - **Prepend** `; SKEWSHIFT_APPLIED profile="<name>" s_xy=... s_xz=... s_yz=...` as line 1 of the temp file (guaranteed within the first 4 KB).
-   - Stream line-by-line with $O(1)$ memory: pass inactive or non-motion lines verbatim without full regex parsing, and check `ctx.cancelled()` periodically (every 50,000 lines; on cancellation, close and delete `.skew.tmp` and return `orca.ExecutionResult.skipped("Cancelled")`).
+   - Stream line-by-line with $O(1)$ memory: pass inactive or non-motion lines verbatim without full regex parsing, and check `ctx.cancelled()` periodically (every 50,000 lines and every 256 linearized arc segments; on cancellation, close and delete the temp file and return `orca.ExecutionResult.skipped("Cancelled")`).
 5. **Finalize & guardrails:**
-   - If `BODY` was never entered (`skew_body_entered == False`), delete `.skew.tmp` and return `orca.ExecutionResult.failure(orca.PluginResult.RecoverableError, ...)`.
-   - If `out_of_bounds_policy == "error"` and any skewed `(X', Y')` fell outside `BedBounds`, delete `.skew.tmp` and return `orca.ExecutionResult.failure(orca.PluginResult.RecoverableError, ...)`.
-   - Otherwise close both files and atomically swap via `os.replace(tmp_path, ctx.gcode_path)`. Return `orca.ExecutionResult.success(...)` (logging any `"log"` bounds note to `sys.stderr` as well).
+   - If `BODY` was never entered (`body_entered == False`), delete the temp file and return `orca.ExecutionResult.failure(orca.PluginResult.RecoverableError, ...)`.
+   - If `out_of_bounds_policy == "error"` and any skewed `(X', Y')` fell outside `BedBounds`, delete the temp file and return `orca.ExecutionResult.failure(orca.PluginResult.RecoverableError, ...)`.
+   - Otherwise close and `fsync` the temp file, preserve the existing file's POSIX permission mode bits (`stat.S_IMODE`), and atomically swap via `os.replace(tmp_path, ctx.gcode_path)`. Return `orca.ExecutionResult.success(...)` (logging any `"log"` bounds note to `sys.stderr` as well).
 
 ### 5.2 Behavioral Invariants & Lexical Parsing Rules
 
@@ -279,7 +282,7 @@ Machine start/end routines and filament-swap blocks operate in raw machine coord
 
 | Transition | Trigger Condition | Skew State |
 | --- | --- | --- |
-| `PREAMBLE` to `BODY` | First `; LAYER_CHANGE` / `;LAYER_CHANGE`, `; CHANGE_LAYER`, or non-`Custom` `;TYPE:` / `; FEATURE:` occurring after `; EXECUTABLE_BLOCK_START` (or after start G-code if `; EXECUTABLE_BLOCK_START` is absent in non-OrcaSlicer fixtures). | Transitions to **ON** |
+| `PREAMBLE` to `BODY` | First `; LAYER_CHANGE` / `;LAYER_CHANGE`, `; CHANGE_LAYER`, or non-`Custom` `;TYPE:` / `; FEATURE:` outside metadata blocks (`HEADER_BLOCK_*`, `CONFIG_BLOCK_*`, `THUMBNAIL_BLOCK_*`). `; EXECUTABLE_BLOCK_START` is treated as a no-op preamble marker because metadata blocks are explicitly skipped. | Transitions to **ON** |
 | `BODY` to `EPILOGUE` | `; EXECUTABLE_BLOCK_END`, `; MACHINE_END_GCODE` / `; MACHINE_END_GCODE_START`, or `; END_GCODE`. | Transitions to **OFF** |
 | Temporary Pause | `; CP TOOLCHANGE START` until `; CP TOOLCHANGE END`; executable `M620` opcode until executable `M621` opcode (comment-only mentions ignored); `; FLUSH_START` / `; VFLUSH_START` until `; FLUSH_END` / `; VFLUSH_END`; `; NOZZLE_CHANGE_START` until `; NOZZLE_CHANGE_END`; and `;TYPE:Custom` / `; FEATURE: Custom` until the next non-`Custom` role or layer marker. `; CHANGE_LAYER` / `;LAYER_CHANGE` never pauses skew. | **PAUSED** |
 | Manual Override | `; SKEW_DISABLE` / `; SKEW_ENABLE` anywhere in G-code. | **OFF** / **ON** |
@@ -296,11 +299,11 @@ Machine start/end routines and filament-swap blocks operate in raw machine coord
 - **`G2` / `G3` (Arc Move):**
   - Reject if plane is `G18` or `G19`.
   - If skew is inactive or logical cursor is uninitialized (`x is None or y is None`), emit verbatim and update logical and emitted cursors to the arc endpoint.
-  - If skew is active in `G17`: linearize via `arc_engine.linearize_arc()`, transform all intermediate vertices via Section 3.2, and emit `G1` segments (conserving `E` to $10^{-5}\text{ mm}$ and respecting `G90`/`G91` and `M82`/`M83`).
+  - If skew is active in `G17`: linearize via `arc_engine.iter_linearized_arc()`, transform all intermediate vertices via Section 3.2, and emit `G1` segments (conserving `E` to $10^{-5}\text{ mm}$ and respecting `G90`/`G91` and `M82`/`M83`).
 - **`G92` (Set Position):**
   - Update `e` normally (e.g. `G92 E0`) and emit verbatim.
   - When skew is inactive, update logical and emitted `x`/`y`/`z` if specified.
-  - If `G92 X` or `G92 Y` appears while skew is active in `BODY`, abort with `RecoverableError` (mid-print origin reset invalidates the global bed-center pivot).
+  - If `G92 X` or `G92 Y` appears while in `BODY` (or `G92 Z` while in `BODY` with non-zero XZ/YZ skew), abort with `RecoverableError` (mid-print origin reset invalidates the global bed-center pivot or Z-dependent shear).
 - **`G28` (Home):**
   - Reset both logical (`x, y, z`) and emitted (`emitted_x, emitted_y, emitted_z`) cursors to `None` for the homed axes (all axes if no axis token is given) and emit verbatim.
 
@@ -326,7 +329,7 @@ Machine start/end routines and filament-swap blocks operate in raw machine coord
 
 ### 6.2 Risks & Limits
 - **CPU / CPython GIL latency on 200 MB+ prints:** Pure-Python processing of 6–10M lines executes under the CPython GIL on the slicing worker thread. Mitigated by passing non-motion and inactive lines verbatim without regex parsing and polling `ctx.cancelled()` every 50,000 lines (avoiding `multiprocessing` audit prompts and native C extensions).
-- **Temporary disk space & Windows file locking:** Atomic swap via `<gcode_path>.skew.tmp` requires $2\times$ temporary disk headroom (400+ MB for a 200 MB print). If `os.replace()` fails due to an OS/antivirus file lock, delete `.skew.tmp` and return `RecoverableError`.
+- **Temporary disk space & Windows file locking:** Atomic swap via `.<name>.<rand>.skew.tmp` requires $2\times$ temporary disk headroom (400+ MB for a 200 MB print). If `os.replace()` fails due to an OS/antivirus file lock, delete the temp file and return `RecoverableError`.
 - **Webview & IPC security:** `orca.pages` and `get_config_ui()` pages run without a CSP (`host_ui.md`). Escape all profile names and error text (`textContent`, never `innerHTML`) and validate all incoming `on_message()` payloads in Python. OrcaSlicer's CPython audit hook is a permission-prompt boundary (not a hardened sandbox) and revokes granted permissions whenever a plugin is updated or reinstalled.
 - **Klipper macro blind spot:** Firmware `SKEW_PROFILE LOAD=...` invoked inside a Klipper `START_PRINT` macro on the printer cannot be observed in exported G-code.
 - **Platform Beta constraint:** OrcaSlicer Plugins require current OrcaSlicer Nightly builds; stable releases without the plugin runtime cannot load SkewShift.
@@ -363,6 +366,19 @@ def validate_skew_factors(factors: SkewFactors, max_deg: float = 5.0) -> None: .
 def compensate_point(x: float, y: float, z: float, pivot_xy: tuple[float, float], factors: SkewFactors) -> tuple[float, float, float]: ...
 
 # src/skewshift/arc_engine.py
+def iter_linearized_arc(
+    start_xyz: tuple[float, float, float],
+    end_xyz: tuple[float, float, float],
+    center_ij: tuple[float, float] | None,
+    radius_r: float | None,
+    clockwise: bool,
+    e_delta: float,
+    tolerance_mm: float,
+    min_segment_mm: float,
+    *,
+    max_radius_mm: float = MAX_ARC_RADIUS_MM,
+    max_segments: int = MAX_ARC_SEGMENTS,
+) -> Iterator[tuple[float, float, float, float]]: ...  # yields (x, y, z, cum_e_delta); raises ValueError
 def linearize_arc(
     start_xyz: tuple[float, float, float],
     end_xyz: tuple[float, float, float],
@@ -373,6 +389,10 @@ def linearize_arc(
     tolerance_mm: float,
     min_segment_mm: float,
 ) -> list[tuple[float, float, float, float]]: ...  # returns [(x, y, z, cum_e_delta), ...]; raises ValueError
+
+# src/skewshift/gcode_lexer.py
+APPLIED_MARKER_RE: re.Pattern[bytes]  # ^(?:UTF-8 BOM)?; SKEWSHIFT_APPLIED\b (multiline)
+def has_applied_marker(head: bytes) -> bool: ...
 
 # src/skewshift/gcode_processor.py
 @dataclass(frozen=True)
@@ -408,31 +428,47 @@ class SliceStats:
     firmware_skew_detected: str | None
 
 class GCodeProcessingError(Exception): ...
+class ProcessingCancelledError(GCodeProcessingError): ...
 
 class GCodeProcessor:
     def __init__(self, config: ProcessorConfig) -> None: ...
     def process_stream(self, in_stream: TextIO, out_stream: TextIO, cancel_check: Callable[[], bool] | None = None) -> SliceStats: ...
 
+def has_applied_marker(head: bytes) -> bool: ...  # re-exported from gcode_lexer
+def rewrite_gcode_atomic(
+    processor: GCodeProcessor,
+    input_path: Path,
+    output_path: Path,
+    *,
+    cancel_check: Callable[[], bool] | None = None,
+    temp_file_factory: Callable[..., Any] = tempfile.NamedTemporaryFile,
+) -> SliceStats: ...
+
+# src/skewshift/cli.py
+def main(argv: list[str] | None = None) -> int: ...
+
 # src/skewshift/profile_store.py
 class ProfileStoreError(Exception): ...
+def validate_profile_name(name: Any) -> str: ...
 
 class ProfileStore:
     def __init__(self, storage_dir: Path) -> None: ...
     def load(self) -> dict[str, Any]: ...
     def list_profile_names(self) -> list[str]: ...
     def get_profile(self, name: str) -> dict[str, Any] | None: ...
-    def upsert_profile(self, name: str, profile: dict[str, Any], previous_name: str | None = None) -> dict[str, Any]: ...
+    def upsert_profile(self, name: str, profile: dict[str, Any], previous_name: str | None = None, *, allow_overwrite: bool = True) -> dict[str, Any]: ...
     def delete_profile(self, name: str) -> dict[str, Any]: ...
     def save_global_settings(self, settings: dict[str, Any]) -> dict[str, Any]: ...
 
 # src/skewshift/skew_pipeline.py
 def parse_printable_area(raw_area: Any) -> BedBounds: ...  # raises ValueError
+def render_config_ui_html(profile_names: list[str], error_message: str | None = None) -> str: ...  # loads ui/config.html
 
 class SkewShiftPipeline(orca.slicing.SlicingPipelineCapabilityBase):
     def get_name(self) -> str: ...  # returns "SkewShift Post-Processor"
     def get_default_config(self) -> dict[str, str]: ...  # {"profile": ""}
     def has_config_ui(self) -> bool: ...  # returns True
-    def get_config_ui(self) -> str: ...  # HTML dropdown from ProfileStore.list_profile_names()
+    def get_config_ui(self) -> str: ...  # renders ui/config.html with ProfileStore.list_profile_names()
     def execute(self, ctx: orca.slicing.SlicingPipelineContext) -> orca.ExecutionResult: ...
 
 # src/skewshift/calibration_page.py

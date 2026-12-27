@@ -105,6 +105,7 @@ def test_verify_wheel_rejects_invalid_metadata_and_accepts_clean_wheel(
         zf.writestr("skewshift/__init__.py", "__version__ = '0.0.1'\n")
         zf.writestr("skewshift/_version.py", "__version__ = '0.0.1'\n")
         zf.writestr("skewshift/py.typed", "")
+        zf.writestr("skewshift/ui/config.html", "<html/>")
         zf.writestr("skewshift/ui/page.html", "<html/>")
         for plane in ("xy", "xz", "yz"):
             zf.writestr(f"skewshift/assets/calibration_{plane}_100mm.stl", "solid\n")
@@ -118,12 +119,29 @@ def test_verify_wheel_rejects_invalid_metadata_and_accepts_clean_wheel(
     with pytest.raises(ValueError, match="Provides-Extra"):
         dev.verify_wheel(repo_root=tmp_path, wheel_path=bad_whl)
 
+    # Missing ui/config.html is rejected cleanly.
+    no_cfg_whl = tmp_path / "dist" / "skewshift-0.0.1-no-cfg.whl"
+    with zipfile.ZipFile(no_cfg_whl, "w") as zf:
+        zf.writestr("skewshift/__init__.py", "__version__ = '0.0.1'\n")
+        zf.writestr("skewshift/_version.py", "__version__ = '0.0.1'\n")
+        zf.writestr("skewshift/py.typed", "")
+        zf.writestr("skewshift/ui/page.html", "<html/>")
+        for plane in ("xy", "xz", "yz"):
+            zf.writestr(f"skewshift/assets/calibration_{plane}_100mm.stl", "solid\n")
+        zf.writestr("skewshift-0.0.1.dist-info/WHEEL", "Tag: py3-none-any\n")
+        zf.writestr("skewshift-0.0.1.dist-info/METADATA", "Name: SkewShift\nVersion: 0.0.1\n")
+        zf.writestr("skewshift-0.0.1.dist-info/RECORD", "")
+
+    with pytest.raises(ValueError, match=r"skewshift/ui/config\.html"):
+        dev.verify_wheel(repo_root=tmp_path, wheel_path=no_cfg_whl)
+
     # Clean wheel verifies metadata and writes SHA256SUMS.txt (subprocess calls mocked).
     good_whl = tmp_path / "dist" / "skewshift-0.0.1-py3-none-any.whl"
     with zipfile.ZipFile(good_whl, "w") as zf:
         zf.writestr("skewshift/__init__.py", "__version__ = '0.0.1'\n")
         zf.writestr("skewshift/_version.py", "__version__ = '0.0.1'\n")
         zf.writestr("skewshift/py.typed", "")
+        zf.writestr("skewshift/ui/config.html", "<html/>")
         zf.writestr("skewshift/ui/page.html", "<html/>")
         for plane in ("xy", "xz", "yz"):
             zf.writestr(f"skewshift/assets/calibration_{plane}_100mm.stl", "solid\n")

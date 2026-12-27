@@ -38,7 +38,7 @@ ui = [
 ]
 
 [project.scripts]
-skewshift = "skewshift.gcode_processor:main"
+skewshift = "skewshift.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/GCheung55/SkewShift"
