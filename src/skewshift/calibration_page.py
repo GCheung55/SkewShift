@@ -149,10 +149,14 @@ class SkewShiftPage(_PagesCapabilityBase):
                 return
 
             if msg_type == "save_profile":
+                raw_overwrite = data.get("allow_overwrite", True)
+                if not isinstance(raw_overwrite, bool):
+                    raise ProfileStoreError("allow_overwrite must be a boolean")
                 store.upsert_profile(
                     name=data.get("name"),  # type: ignore[arg-type]
                     profile=data.get("profile"),  # type: ignore[arg-type]
                     previous_name=data.get("previous_name"),
+                    allow_overwrite=raw_overwrite,
                 )
                 self._send_state_sync(store, storage_dir)
                 return

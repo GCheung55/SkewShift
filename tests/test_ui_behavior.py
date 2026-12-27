@@ -394,3 +394,133 @@ def test_calibration_page_ready_sync_live_preview_and_crud(ui_page: Any) -> None
     assert copy_buttons.count() == 3
     copy_buttons.first.click()
     assert ui_page.evaluate("window.__clipboard") == ["/tmp/calibration_xy_100mm.stl"]
+
+
+def test_calibration_page_failed_rename_retry_preserves_original_selected_profile(
+    ui_page: Any,
+) -> None:
+    _load_calibration_page(ui_page)
+
+    ui_page.evaluate(
+        """() => window.__deliver({
+          type: "state_sync",
+          global_settings: {
+            arc_tolerance_mm: 0.01,
+            arc_min_segment_mm: 0.05,
+            out_of_bounds_policy: "error",
+            allow_firmware_skew_coexistence: false,
+          },
+          profiles: {
+            "Printer-A": {
+              input_mode: "tangent",
+              measurements: { xy: {}, xz: {}, yz: {} },
+              angles_deg: { xy: null, xz: null, yz: null },
+              factors: { s_xy: 0.001, s_xz: 0.0, s_yz: 0.0 },
+            },
+            "Printer-B": {
+              input_mode: "tangent",
+              measurements: { xy: {}, xz: {}, yz: {} },
+              angles_deg: { xy: null, xz: null, yz: null },
+              factors: { s_xy: 0.002, s_xz: 0.0, s_yz: 0.0 },
+            },
+          },
+          stl_paths: null,
+        })"""
+    )
+
+    ui_page.click('#profileList button:has-text("Printer-A")')
+    ui_page.fill("#profileNameInput", "Printer-B")
+    ui_page.click("#saveProfileBtn")
+
+    attempt1 = ui_page.evaluate("window.__bridgeLog.at(-1)")
+    assert attempt1["type"] == "save_profile"
+    assert attempt1["name"] == "Printer-B"
+    assert attempt1["previous_name"] == "Printer-A"
+
+    # Simulate Python rejecting rename onto existing Printer-B.
+    ui_page.evaluate(
+        """() => window.__deliver({
+          type: "error",
+          code: "validation_error",
+          message: "Profile 'Printer-B' already exists",
+          field: "name",
+        })"""
+    )
+    assert ui_page.locator("#profileNameInput").get_attribute("aria-invalid") == "true"
+    assert ui_page.evaluate("document.activeElement.id") == "profileNameInput"
+
+    # Retry with a free name: previous_name must STILL be Printer-A (not Printer-B).
+    ui_page.fill("#profileNameInput", "Printer-A2")
+    ui_page.click("#saveProfileBtn")
+
+    attempt2 = ui_page.evaluate("window.__bridgeLog.at(-1)")
+    assert attempt2["type"] == "save_profile"
+    assert attempt2["name"] == "Printer-A2"
+    assert attempt2["previous_name"] == "Printer-A"
+
+
+def test_calibration_page_new_profile_collision_blocked_and_settings_validation(
+    ui_page: Any,
+) -> None:
+    _load_calibration_page(ui_page)
+
+    ui_page.evaluate(
+        """() => window.__deliver({
+          type: "state_sync",
+          global_settings: {
+            arc_tolerance_mm: 0.01,
+            arc_min_segment_mm: 0.05,
+            out_of_bounds_policy: "error",
+            allow_firmware_skew_coexistence: false,
+          },
+          profiles: {
+            "Printer-B": {
+              input_mode: "tangent",
+              measurements: { xy: {}, xz: {}, yz: {} },
+              angles_deg: { xy: null, xz: null, yz: null },
+              factors: { s_xy: 0.002, s_xz: 0.0, s_yz: 0.0 },
+            },
+          },
+          stl_paths: null,
+        })"""
+    )
+
+    # Creating a new profile with an existing name must be blocked client-side.
+    ui_page.click("#newProfileBtn")
+    ui_page.fill("#profileNameInput", "Printer-B")
+    before_len = len(ui_page.evaluate("window.__bridgeLog"))
+    ui_page.click("#saveProfileBtn")
+    assert len(ui_page.evaluate("window.__bridgeLog")) == before_len
+    assert ui_page.locator("#errorBanner").is_visible()
+    assert ui_page.locator("#profileNameInput").get_attribute("aria-invalid") == "true"
+
+    # Empty or out-of-range settings must be blocked before IPC.
+    ui_page.fill("#arcTolInput", "")
+    ui_page.click("#saveSettingsBtn")
+    assert len(ui_page.evaluate("window.__bridgeLog")) == before_len
+    assert ui_page.locator("#arcTolInput").get_attribute("aria-invalid") == "true"
+    assert ui_page.evaluate("document.activeElement.id") == "arcTolInput"
+
+    ui_page.fill("#arcTolInput", "0.9")
+    ui_page.click("#saveSettingsBtn")
+    assert len(ui_page.evaluate("window.__bridgeLog")) == before_len
+    assert ui_page.locator("#arcTolInput").get_attribute("aria-invalid") == "true"
+
+    ui_page.fill("#arcTolInput", "0.02")
+    ui_page.fill("#arcMinSegInput", "0.001")
+    ui_page.click("#saveSettingsBtn")
+    assert len(ui_page.evaluate("window.__bridgeLog")) == before_len
+    assert ui_page.locator("#arcMinSegInput").get_attribute("aria-invalid") == "true"
+    assert ui_page.evaluate("document.activeElement.id") == "arcMinSegInput"
+
+    # Server error with field='arc_tolerance_mm' marks input invalid and focuses it.
+    ui_page.evaluate(
+        """() => window.__deliver({
+          type: "error",
+          code: "validation_error",
+          message: "arc_tolerance_mm out of range",
+          field: "arc_tolerance_mm",
+        })"""
+    )
+    assert ui_page.locator("#arcTolInput").get_attribute("aria-invalid") == "true"
+    assert ui_page.evaluate("document.activeElement.id") == "arcTolInput"

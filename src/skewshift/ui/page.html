@@ -385,6 +385,7 @@
     },
     stlPaths: null,
     selectedName: null,
+    pendingSelectName: null,
     pendingDeleteName: null,
     inputMode: "diagonal",
     touchedFields: new Set(),
@@ -554,6 +555,7 @@
         inp.inputMode = "decimal";
         inp.id = lbl.htmlFor;
         inp.addEventListener("input", () => {
+          inp.removeAttribute("aria-invalid");
           state.touchedFields.add(inp.id);
           if (w.preview.classList.contains("invalid")) {
             previewPlane(p.key);
@@ -614,6 +616,7 @@
 
   function loadProfileIntoForm(name) {
     state.selectedName = name;
+    state.pendingSelectName = null;
     state.pendingDeleteName = null;
     state.touchedFields.clear();
     const prof = name && state.profiles[name] ? state.profiles[name] : null;
@@ -723,7 +726,13 @@
       }
       setStatus("Copied STL path to clipboard.");
       btn.textContent = "Copied";
-      setTimeout(() => { btn.textContent = "Copy Path"; }, 1200);
+      if (btn._copyResetTimer) {
+        clearTimeout(btn._copyResetTimer);
+      }
+      btn._copyResetTimer = setTimeout(() => {
+        btn.textContent = "Copy Path";
+        btn._copyResetTimer = null;
+      }, 1200);
     } catch (_err) {
       setStatus("Select and copy the STL path manually.");
     }
@@ -765,17 +774,68 @@
     }
   });
 
+  function clearFieldValidation() {
+    profileNameInput.removeAttribute("aria-invalid");
+    arcTolInput.removeAttribute("aria-invalid");
+    arcMinSegInput.removeAttribute("aria-invalid");
+    for (const p of PLANES) {
+      const w = planeWidgets[p.key];
+      w.ac.removeAttribute("aria-invalid");
+      w.bd.removeAttribute("aria-invalid");
+      w.ad.removeAttribute("aria-invalid");
+      w.angle.removeAttribute("aria-invalid");
+      w.tangent.removeAttribute("aria-invalid");
+    }
+  }
+
+  function focusErrorField(field) {
+    const fieldMap = {
+      name: profileNameInput,
+      arc_tolerance_mm: arcTolInput,
+      arc_min_segment_mm: arcMinSegInput,
+      measurements: planeWidgets.xy.ac,
+      angles_deg: planeWidgets.xy.angle,
+      factors: planeWidgets.xy.tangent,
+    };
+    const target = field && Object.prototype.hasOwnProperty.call(fieldMap, field)
+      ? fieldMap[field]
+      : null;
+    if (target) {
+      target.setAttribute("aria-invalid", "true");
+      target.focus();
+    }
+  }
+
   profileNameInput.addEventListener("input", () => {
     profileNameInput.removeAttribute("aria-invalid");
+  });
+
+  arcTolInput.addEventListener("input", () => {
+    arcTolInput.removeAttribute("aria-invalid");
+  });
+
+  arcMinSegInput.addEventListener("input", () => {
+    arcMinSegInput.removeAttribute("aria-invalid");
   });
 
   profileForm.addEventListener("submit", (ev) => {
     ev.preventDefault();
     showError("");
+    clearFieldValidation();
     const cleanName = profileNameInput.value.trim();
     if (!cleanName || cleanName.length > 80) {
       profileNameInput.setAttribute("aria-invalid", "true");
       showError("Profile name must be 1–80 non-whitespace characters.");
+      profileNameInput.focus();
+      return;
+    }
+
+    if (
+      state.selectedName === null &&
+      Object.prototype.hasOwnProperty.call(state.profiles, cleanName)
+    ) {
+      profileNameInput.setAttribute("aria-invalid", "true");
+      showError("Profile '" + cleanName + "' already exists. Choose a different name or edit it.");
       profileNameInput.focus();
       return;
     }
@@ -803,11 +863,13 @@
       factors["s_" + p.key] = tang === null ? 0.0 : tang;
     }
 
+    state.pendingSelectName = cleanName;
     setStatus("Saving profile...");
     sendToPython({
       type: "save_profile",
       name: cleanName,
       previous_name: state.selectedName,
+      allow_overwrite: state.selectedName !== null,
       profile: {
         input_mode: state.inputMode,
         measurements: measurements,
@@ -815,7 +877,6 @@
         factors: factors,
       },
     });
-    state.selectedName = cleanName;
   });
 
   newProfileBtn.addEventListener("click", () => {
@@ -833,8 +894,21 @@
   settingsForm.addEventListener("submit", (ev) => {
     ev.preventDefault();
     showError("");
-    const tol = Number(arcTolInput.value);
-    const minSeg = Number(arcMinSegInput.value);
+    clearFieldValidation();
+    const tol = parseOptionalNumber(arcTolInput.value);
+    if (tol === null || !Number.isFinite(tol) || tol < 0.001 || tol > 0.5) {
+      arcTolInput.setAttribute("aria-invalid", "true");
+      showError("Arc linearization tolerance must be between 0.001 and 0.5 mm.");
+      arcTolInput.focus();
+      return;
+    }
+    const minSeg = parseOptionalNumber(arcMinSegInput.value);
+    if (minSeg === null || !Number.isFinite(minSeg) || minSeg < 0.01 || minSeg > 1.0) {
+      arcMinSegInput.setAttribute("aria-invalid", "true");
+      showError("Minimum arc segment length must be between 0.01 and 1.0 mm.");
+      arcMinSegInput.focus();
+      return;
+    }
     const polEl = settingsForm.querySelector('input[name="oobPolicy"]:checked');
     const pol = polEl ? polEl.value : "error";
     setStatus("Saving global settings...");
@@ -867,6 +941,13 @@
         if (msg.stl_paths !== undefined) {
           state.stlPaths = msg.stl_paths;
         }
+        if (
+          state.pendingSelectName &&
+          Object.prototype.hasOwnProperty.call(state.profiles, state.pendingSelectName)
+        ) {
+          state.selectedName = state.pendingSelectName;
+        }
+        state.pendingSelectName = null;
         if (state.selectedName && !state.profiles[state.selectedName]) {
           state.selectedName = null;
         }
@@ -884,7 +965,9 @@
         renderStlPaths();
         setStatus("Exported 100 mm calibration STLs.");
       } else if (msg.type === "error") {
+        state.pendingSelectName = null;
         showError(msg.message || "Unknown SkewShift error.");
+        focusErrorField(msg.field);
         setStatus("Error.");
       }
     });
