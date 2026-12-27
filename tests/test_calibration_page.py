@@ -279,3 +279,20 @@ def test_page_rejects_new_profile_collision_when_allow_overwrite_false(tmp_path:
         saved = ProfileStore(tmp_path).get_profile("Existing")
         assert saved is not None
         assert saved["factors"]["s_xy"] == 0.001
+
+        page.on_message(
+            {
+                "type": "save_profile",
+                "name": "Existing",
+                "previous_name": None,
+                "allow_overwrite": "yes",
+                "profile": {
+                    "input_mode": "tangent",
+                    "factors": {"s_xy": 0.004, "s_xz": 0.0, "s_yz": 0.0},
+                },
+            }
+        )
+        err_bool = page.posted_messages[-1]
+        assert err_bool["type"] == "error"
+        assert err_bool["code"] == "validation_error"
+        assert "allow_overwrite must be a boolean" in err_bool["message"]
