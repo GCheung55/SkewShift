@@ -599,3 +599,41 @@ def test_g2_g3_p_k_mid_body_g92_and_extra_linear_tokens() -> None:
     # Extra linear parameter tokens (e.g., laser/tool S1) are preserved on rewrite.
     out_extra, _ = _run("; LAYER_CHANGE\nG90\nG1 X100 Y100 Z0.2 S1\n", s_xy=0.01)
     assert "G1 X100.2800 Y100.0000 Z0.2 S1" in out_extra.splitlines()
+
+    # Extra linear parameter tokens are also preserved in G91 relative mode.
+    out_extra_g91, _ = _run(
+        "; LAYER_CHANGE\nG90\nG1 X100 Y100 Z0.2\nG91\nG1 X10 Y0 S1\n",
+        s_xy=0.01,
+    )
+    assert "G1 X10.0000 Y0.0000 S1" in out_extra_g91.splitlines()
+
+    # Paused helical arcs in both G90 and G91 pass through verbatim and track emitted axes.
+    paused_arcs_gcode = (
+        "; LAYER_CHANGE\n"
+        "G90\n"
+        "G1 X100 Y100 Z50.0\n"
+        "; SKEW_DISABLE\n"
+        "G2 X120 Y120 Z51.0 I10 J10 E0.5\n"
+        "G91\n"
+        "G2 X10 Y10 Z1.0 I5 J5 E0.2\n"
+        "; SKEW_ENABLE\n"
+        "G1 X5 Y0\n"
+    )
+    out_paused_arcs, _ = _run(paused_arcs_gcode, s_xy=0.0, s_xz=0.02, s_yz=0.0)
+    assert "G2 X120 Y120 Z51.0 I10 J10 E0.5" in out_paused_arcs.splitlines()
+    assert "G2 X10 Y10 Z1.0 I5 J5 E0.2" in out_paused_arcs.splitlines()
+    # After paused G90 arc to (120,120,51) and G91 arc by (10,10,1) -> logical (130,130,52),
+    # emitted_x=130.0; next G91 X5 -> x_comp=135 - 52*0.02 = 133.96 -> dx=3.9600.
+    assert "G1 X3.9600 Y0.0000" in out_paused_arcs.splitlines()
+
+    # Preamble G92 X/Y/Z initializes logical and emitted cursors; mid-body G92 Z works
+    # when XZ/YZ skew are both zero.
+    out_g92, _ = _run(
+        "G92 X10 Y20 Z0.5\n; LAYER_CHANGE\nG91\nG1 X5 Y5\nG92 Z0.5\n",
+        s_xy=0.01,
+        s_xz=0.0,
+        s_yz=0.0,
+    )
+    assert "G92 X10 Y20 Z0.5" in out_g92.splitlines()
+    # Pivot (128,128): (10,20)+(5,5)->(15,25); x_comp=15-(25-128)*0.01=16.03 -> dx=6.0300
+    assert "G1 X6.0300 Y5.0000" in out_g92.splitlines()
