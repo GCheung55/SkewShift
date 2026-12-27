@@ -20,7 +20,11 @@ _WHEEL_VERSION_RE = re.compile(r"^skewshift-(\d+\.\d+\.\d+)-")
 _README_WHEEL_RE = re.compile(r"skewshift-\d+\.\d+\.\d+-py3-none-any\.whl")
 _FENCED_CODE_RE = re.compile(r"(```.*?```|~~~.*?~~~)", re.DOTALL)
 _INLINE_CODE_RE = re.compile(r"(``.*?``|`[^`\n]*`)")
-_MD_LINK_RE = re.compile(r"(!?)\[([^\[\]]*)\]\(([^)]+)\)")
+_MD_LINK_RE = re.compile(
+    r"(!?)\[([^\[\]]*)\]\((<[^>]+>|(?:[^()\s]|\([^()]*\))+)(?:\s+[\"'][^\"']*[\"'])?\)"
+)
+_MD_REF_DEF_RE = re.compile(r"^\s*\[([^\]]+)\]:\s*(\S+)", re.MULTILINE)
+_ARC_CMD_RE = re.compile(r"(?:^|\s)G0*[23](?![\d.])", re.IGNORECASE)
 _HTML_SRC_RE = re.compile(
     r"""\b(src|srcset)\s*=\s*(?:"([^"]*)"|'([^']*)')""",
     re.IGNORECASE,
@@ -325,6 +329,10 @@ def check_docs(*, repo_root: Path = REPO_ROOT) -> int:
             target = _clean_md_target(raw_target)
             _check_relative_target(doc_file, target, "image" if is_img else "link")
 
+        for match in _MD_REF_DEF_RE.finditer(scan_text):
+            target = _clean_md_target(match.group(2))
+            _check_relative_target(doc_file, target, "reference link")
+
         for match in _HTML_SRC_RE.finditer(scan_text):
             attr_name = match.group(1).lower()
             attr_val = match.group(2) if match.group(2) is not None else match.group(3)
@@ -357,6 +365,13 @@ def check_docs(*, repo_root: Path = REPO_ROOT) -> int:
                     "docs/orca-cloud.md: non-image link must use a full https:// URL, "
                     f"got {target!r}"
                 )
+        for match in _MD_REF_DEF_RE.finditer(oc_scan):
+            target = _clean_md_target(match.group(2))
+            if not target.startswith(("https://", "#")):
+                errors.append(
+                    "docs/orca-cloud.md: non-image link must use a full https:// URL, "
+                    f"got {target!r}"
+                )
         for match in _HTML_SRC_RE.finditer(oc_scan):
             attr_name = match.group(1).lower()
             attr_val = match.group(2) if match.group(2) is not None else match.group(3)
@@ -379,6 +394,12 @@ def check_docs(*, repo_root: Path = REPO_ROOT) -> int:
         raise ValueError(f"Documentation validation failed:\n{formatted}")
 
     return len(doc_files)
+
+
+def _line_has_arc_command(line: str) -> bool:
+    """Return True when the non-comment portion of a G-code line contains G2/G3/G02/G03."""
+    code = line.split(";", 1)[0].strip()
+    return _ARC_CMD_RE.search(code) is not None
 
 
 def run_tests(*, repo_root: Path = REPO_ROOT) -> None:
@@ -418,8 +439,7 @@ def run_tests(*, repo_root: Path = REPO_ROOT) -> None:
         if not out_lines or not out_lines[0].startswith("; SKEWSHIFT_APPLIED"):
             raise ValueError("CLI smoke test output missing line-1 ; SKEWSHIFT_APPLIED marker")
         for line in out_lines:
-            code = line.split(";", 1)[0].strip().upper()
-            if code.startswith(("G2 ", "G3 ")):
+            if _line_has_arc_command(line):
                 raise ValueError(f"CLI smoke test output still contains arc move: {line}")
 
 

@@ -69,8 +69,8 @@ def test_real_fixtures_isolation_marker_and_arc_removal(
 
     # Zero G2/G3 moves should remain in output (all fixture arcs are inside BODY).
     for line in out_lines:
-        code = line.split(";", 1)[0].strip().upper()
-        assert not code.startswith(("G2 ", "G3 "))
+        code = line.split(";", 1)[0].strip()
+        assert not re.search(r"(?:^|\s)G0*[23](?![\d.])", code, re.IGNORECASE)
 
     if fixture_name == "bambu_x1c.gcode":
         # AMS cutter & poop chute lines remain byte-identical

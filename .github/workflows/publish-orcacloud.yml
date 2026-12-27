@@ -18,6 +18,7 @@ jobs:
     env:
       DESCRIPTION_FILE: "docs/orca-cloud.md"
       PUBLISH_URL: ${{ vars.ORCA_CLOUD_PUBLISH_URL }}
+      RELEASE_TAG: "${{ github.event.release.tag_name }}"
 
     steps:
       - name: Check out release commit
@@ -35,14 +36,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          expected_wheel="skewshift-${GITHUB_REF_NAME#v}-py3-none-any.whl"
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release tag format '$RELEASE_TAG' (expected vMAJOR.MINOR.PATCH)" >&2
+            exit 1
+          fi
+          expected_wheel="skewshift-${RELEASE_TAG#v}-py3-none-any.whl"
           rm -rf dist
           mkdir -p dist
-          gh release download "$GITHUB_REF_NAME" \
+          gh release download "$RELEASE_TAG" \
             --pattern "$expected_wheel" \
             --dir dist \
             --clobber
-          gh release download "$GITHUB_REF_NAME" \
+          gh release download "$RELEASE_TAG" \
             --pattern "SHA256SUMS.txt" \
             --dir dist \
             --clobber
@@ -52,7 +57,7 @@ jobs:
       - name: Verify wheel checksum and package integrity
         run: |
           set -euo pipefail
-          expected_wheel="skewshift-${GITHUB_REF_NAME#v}-py3-none-any.whl"
+          expected_wheel="skewshift-${RELEASE_TAG#v}-py3-none-any.whl"
 
           mapfile -t checksum_lines < <(grep -v '^[[:space:]]*$' dist/SHA256SUMS.txt)
           if [ "${#checksum_lines[@]}" -ne 1 ]; then
@@ -76,15 +81,7 @@ jobs:
           python3 scripts/dev.py verify-wheel --wheel "dist/${expected_wheel}"
 
       - name: Validate OrcaCloud description
-        run: |
-          python3 - <<'PY'
-          import os
-
-          text = open(os.environ["DESCRIPTION_FILE"], encoding="utf-8").read()
-          assert 100 <= len(text) <= 10000, (
-              f"{os.environ['DESCRIPTION_FILE']} length={len(text)} outside 100..10000"
-          )
-          PY
+        run: python3 scripts/dev.py check-docs
 
       - name: Publish release to OrcaCloud
         run: |
@@ -96,7 +93,7 @@ jobs:
             exit 1
           fi
 
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
           expected_wheel="skewshift-${version}-py3-none-any.whl"
           wheel_path="dist/${expected_wheel}"
           if [ ! -f "$wheel_path" ]; then

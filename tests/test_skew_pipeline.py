@@ -457,7 +457,8 @@ def test_real_orcaslicer_bambu_export_pipeline(tmp_path: Path) -> None:
         assert out_lines[0].startswith('; SKEWSHIFT_APPLIED profile="Test-Printer"')
         assert out_lines.count("G1 X0 Y256 F12000") == 2
         assert not any(
-            line.split(";", 1)[0].strip().startswith(("G2 ", "G3 ")) for line in out_lines
+            re.search(r"(?:^|\s)G0*[23](?![\d.])", line.split(";", 1)[0], re.IGNORECASE)
+            for line in out_lines
         )
 
 
