@@ -276,3 +276,68 @@ def test_load_accepts_utf8_bom_profiles_json(tmp_path: Path) -> None:
     loaded = store.load()
     assert loaded["schema_version"] == SCHEMA_VERSION
     assert loaded["profiles"] == {}
+
+
+def test_inactive_mode_inputs_retained_when_valid_and_dropped_when_invalid(tmp_path: Path) -> None:
+    store = ProfileStore(tmp_path)
+
+    # Saving in angle mode retains valid diagonal measurements while computing from angles_deg.
+    store.upsert_profile(
+        "DualMode",
+        {
+            "input_mode": "angle",
+            "measurements": {
+                "xy": {"ac": 141.52, "bd": 141.30, "ad": 100.01},
+                "xz": {"ac": 141.5, "bd": None, "ad": 100.0},  # incomplete -> cleared
+                "yz": None,
+            },
+            "angles_deg": {"xy": 0.25, "xz": None, "yz": None},
+        },
+    )
+    prof = store.get_profile("DualMode")
+    assert prof is not None
+    assert math.isclose(prof["factors"]["s_xy"], math.tan(math.radians(0.25)), rel_tol=1e-12)
+    assert prof["measurements"]["xy"] == {"ac": 141.52, "bd": 141.30, "ad": 100.01}
+    assert prof["measurements"]["xz"] == {"ac": None, "bd": None, "ad": None}
+
+    # Saving in diagonal mode retains valid angles_deg while computing from measurements.
+    store.upsert_profile(
+        "DualMode",
+        {
+            "input_mode": "diagonal",
+            "measurements": {"xy": {"ac": 141.52, "bd": 141.30, "ad": 100.01}},
+            "angles_deg": {"xy": 0.25, "xz": 9.0, "yz": None},  # out of range -> cleared
+        },
+    )
+    diag_prof = store.load()["profiles"]["DualMode"]
+    assert math.isclose(diag_prof["factors"]["s_xy"], 0.001556, abs_tol=1e-5)
+    assert diag_prof["angles_deg"] == {"xy": 0.25, "xz": None, "yz": None}
+
+    # Saving in tangent mode retains both valid blocks; non-dict inactive blocks become empty.
+    store.upsert_profile(
+        "DualMode",
+        {
+            "input_mode": "tangent",
+            "measurements": {"xy": {"ac": 141.52, "bd": 141.30, "ad": 100.01}},
+            "angles_deg": "not-a-dict",  # type: ignore[dict-item]
+            "factors": {"s_xy": 0.003, "s_xz": 0.0, "s_yz": 0.0},
+        },
+    )
+    tang_prof = store.get_profile("DualMode")
+    assert tang_prof is not None
+    assert tang_prof["factors"]["s_xy"] == 0.003
+    assert tang_prof["measurements"]["xy"] == {"ac": 141.52, "bd": 141.30, "ad": 100.01}
+    assert tang_prof["angles_deg"] == {"xy": None, "xz": None, "yz": None}
+
+    # Non-dict inactive measurements in angle mode falls back to empty without failing save.
+    store.upsert_profile(
+        "NonDictMeas",
+        {
+            "input_mode": "angle",
+            "measurements": "not-a-dict",  # type: ignore[dict-item]
+            "angles_deg": {"xy": 0.1},
+        },
+    )
+    nd_prof = store.get_profile("NonDictMeas")
+    assert nd_prof is not None
+    assert nd_prof["measurements"]["xy"] == {"ac": None, "bd": None, "ad": None}

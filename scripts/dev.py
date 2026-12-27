@@ -201,6 +201,7 @@ def verify_wheel(
         for pkg_file in (
             "skewshift/py.typed",
             "skewshift/_version.py",
+            "skewshift/ui/config.html",
             "skewshift/ui/page.html",
             "skewshift/assets/calibration_xy_100mm.stl",
             "skewshift/assets/calibration_xz_100mm.stl",
@@ -246,11 +247,18 @@ def verify_wheel(
             "from skewshift.skew_pipeline import render_config_ui_html; "
             f"assert skewshift.__version__ == {expected_version!r}; "
             "assert 'profileSelect' in render_config_ui_html(['Demo']); "
+            "assert resources.files('skewshift').joinpath('ui', 'config.html').is_file(); "
             "assert resources.files('skewshift').joinpath('ui', 'page.html').is_file(); "
             "print(skewshift.__version__)"
         )
         subprocess.run(
             [str(vpy), "-c", verify_expr],
+            cwd=tmp_dir,
+            env=clean_env,
+            check=True,
+        )
+        subprocess.run(
+            [str(vpy), "-m", "skewshift", "--version"],
             cwd=tmp_dir,
             env=clean_env,
             check=True,
@@ -423,7 +431,7 @@ def run_tests(*, repo_root: Path = REPO_ROOT) -> None:
             [
                 str(py),
                 "-m",
-                "skewshift.gcode_processor",
+                "skewshift.cli",
                 "--input",
                 str(fixture),
                 "--output",

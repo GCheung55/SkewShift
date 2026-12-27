@@ -147,6 +147,39 @@ def _normalize_diagonal_plane(plane: str, raw_plane: Any) -> tuple[dict[str, flo
     return {"ac": ac, "bd": bd, "ad": ad}, factor
 
 
+def _normalize_angle_plane(plane: str, raw_angle: Any) -> tuple[float | None, float]:
+    if raw_angle is None:
+        return None, 0.0
+    angle = _require_finite_number(raw_angle, f"angles_deg.{plane}")
+    try:
+        factor = compute_skew_from_angle(angle)
+    except ValueError as exc:
+        raise ProfileStoreError(f"Invalid angles_deg.{plane}: {exc}") from exc
+    return angle, factor
+
+
+def _retain_valid_measurements(raw_measurements: Any) -> dict[str, dict[str, float | None]]:
+    measurements = _empty_measurements()
+    if not isinstance(raw_measurements, dict):
+        return measurements
+    for plane in _PLANES:
+        with contextlib.suppress(ProfileStoreError):
+            norm_plane, _ = _normalize_diagonal_plane(plane, raw_measurements.get(plane))
+            measurements[plane] = norm_plane
+    return measurements
+
+
+def _retain_valid_angles(raw_angles: Any) -> dict[str, float | None]:
+    angles_deg = _empty_angles()
+    if not isinstance(raw_angles, dict):
+        return angles_deg
+    for plane in _PLANES:
+        with contextlib.suppress(ProfileStoreError):
+            angle, _ = _normalize_angle_plane(plane, raw_angles.get(plane))
+            angles_deg[plane] = angle
+    return angles_deg
+
+
 def validate_and_normalize_profile(
     profile: Any,
     *,
@@ -174,24 +207,17 @@ def validate_and_normalize_profile(
             norm_plane, factor = _normalize_diagonal_plane(plane, raw_measurements.get(plane))
             measurements[plane] = norm_plane
             factors_map[f"s_{plane}"] = factor
+        angles_deg = _retain_valid_angles(profile.get("angles_deg"))
 
     elif input_mode == "angle":
         raw_angles = profile.get("angles_deg") or {}
         if not isinstance(raw_angles, dict):
             raise ProfileStoreError("angles_deg must be a JSON object")
         for plane in _PLANES:
-            raw_angle = raw_angles.get(plane)
-            if raw_angle is None:
-                angles_deg[plane] = None
-                factors_map[f"s_{plane}"] = 0.0
-                continue
-            angle = _require_finite_number(raw_angle, f"angles_deg.{plane}")
-            try:
-                factor = compute_skew_from_angle(angle)
-            except ValueError as exc:
-                raise ProfileStoreError(f"Invalid angles_deg.{plane}: {exc}") from exc
+            angle, factor = _normalize_angle_plane(plane, raw_angles.get(plane))
             angles_deg[plane] = angle
             factors_map[f"s_{plane}"] = factor
+        measurements = _retain_valid_measurements(profile.get("measurements"))
 
     else:  # input_mode == "tangent"
         raw_factors = profile.get("factors") or {}
@@ -203,6 +229,8 @@ def validate_and_normalize_profile(
             factors_map[key] = _require_finite_number(
                 0.0 if raw_val is None else raw_val, f"factors.{key}"
             )
+        measurements = _retain_valid_measurements(profile.get("measurements"))
+        angles_deg = _retain_valid_angles(profile.get("angles_deg"))
 
     try:
         validate_skew_factors(

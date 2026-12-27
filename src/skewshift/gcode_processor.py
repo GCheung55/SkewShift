@@ -2,49 +2,51 @@
 
 from __future__ import annotations
 
-import argparse
 import contextlib
 import math
 import os
-import re
 import stat
-import sys
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, TextIO, cast
 
-from skewshift import __version__
 from skewshift.arc_engine import iter_linearized_arc
+from skewshift.gcode_lexer import (
+    APPLIED_MARKER_RE,
+    detect_firmware_skew,
+    extract_g28_axes,
+    extract_role_name,
+    fmt_e,
+    fmt_fixed,
+    fmt_xyz,
+    has_applied_marker,
+    parse_gm_opcode,
+    parse_m_opcode,
+    parse_tokens,
+    sanitize_header_profile_name,
+    split_line,
+    strip_lexical_wrappers,
+)
 from skewshift.math_skew import SkewFactors, compensate_point, validate_skew_factors
 from skewshift.profile_store import ProfileStoreError, validate_profile_name
-
-_TOKEN_RE = re.compile(r"(?<![A-Za-z_])([A-Za-z])\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))")
-_GM_OPCODE_RE = re.compile(r"^([GM])0*(\d+)", re.IGNORECASE)
-_M_OPCODE_RE = re.compile(r"^M0*(\d+(?:\.\d+)?)(?![A-Za-z0-9_.])", re.IGNORECASE)
-_G28_AXIS_RE = re.compile(r"(?<![A-Za-z_])([XYZ])(?![A-Za-z_])", re.IGNORECASE)
-_G28_PREFIX_RE = re.compile(r"^G0*28(?![\d.])", re.IGNORECASE)
-_PAREN_COMMENT_RE = re.compile(r"\([^)]*\)")
-_LEADING_N_RE = re.compile(r"^\s*N\d+\s*", re.IGNORECASE)
-_CHECKSUM_RE = re.compile(r"\*\d+\s*$")
-_SET_SKEW_RE = re.compile(r"^SET_SKEW(?:\s|$)")
-_SET_SKEW_CLEAR_RE = re.compile(r"\bCLEAR\s*=\s*1\b")
-_SKEW_PROFILE_RE = re.compile(r"^SKEW_PROFILE(?:\s|$)")
-_M852_RE = re.compile(r"\bM0*852(?:\s|$)")
-_HEADER_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f\u0085\u2028\u2029]+")
 
 _SYNTH_EPS = 1e-4
 _CANCEL_POLL_INTERVAL = 50_000
 _ARC_CANCEL_POLL_INTERVAL = 256
-APPLIED_MARKER_RE: re.Pattern[bytes] = re.compile(
-    rb"^(?:\xef\xbb\xbf)?; SKEWSHIFT_APPLIED\b", re.MULTILINE
-)
-
-
-def has_applied_marker(head: bytes) -> bool:
-    """Return True when `head` contains a line-start `; SKEWSHIFT_APPLIED` marker."""
-    return APPLIED_MARKER_RE.search(head) is not None
+__all__ = [
+    "APPLIED_MARKER_RE",
+    "BedBounds",
+    "GCodeProcessingError",
+    "GCodeProcessor",
+    "ProcessingCancelledError",
+    "ProcessorConfig",
+    "SliceStats",
+    "has_applied_marker",
+    "main",
+    "rewrite_gcode_atomic",
+]
 
 
 class GCodeProcessingError(Exception):
@@ -98,11 +100,6 @@ class ProcessorConfig:
         object.__setattr__(self, "profile_name", clean_name)
 
 
-def _sanitize_header_profile_name(profile_name: str) -> str:
-    """Guarantee a single-line, quote-safe profile label for the line-1 header comment."""
-    return _HEADER_CONTROL_RE.sub(" ", profile_name).replace('"', "'").strip()
-
-
 @dataclass(frozen=True)
 class SliceStats:
     """Summary statistics collected during a streaming G-code pass."""
@@ -133,7 +130,6 @@ class _State:
     emitted_z: float | None = None
     emitted_was_skewed: bool = False
     region: Literal["PREAMBLE", "BODY", "EPILOGUE"] = "PREAMBLE"
-    saw_exec_block_start: bool = False
     in_toolchange: bool = False
     toolchange_mode: Literal["none", "cp", "m620"] = "none"
     in_custom_block: bool = False
@@ -164,73 +160,6 @@ class _State:
         )
 
 
-def _split_line(raw_line: str) -> tuple[str, str, str]:
-    """Return `(code_without_comments, trailing_semicolon_comment, line_ending)`."""
-    if raw_line.endswith("\r\n"):
-        body, eol = raw_line[:-2], "\r\n"
-    elif raw_line.endswith("\n"):
-        body, eol = raw_line[:-1], "\n"
-    else:
-        body, eol = raw_line, ""
-
-    semi_idx = body.find(";")
-    if semi_idx >= 0:
-        code_part = body[:semi_idx]
-        comment_part = body[semi_idx:]
-    else:
-        code_part = body
-        comment_part = ""
-    return code_part, comment_part, eol
-
-
-def _strip_lexical_wrappers(code_part: str) -> str:
-    cleaned = _PAREN_COMMENT_RE.sub(" ", code_part)
-    cleaned = _LEADING_N_RE.sub("", cleaned)
-    cleaned = _CHECKSUM_RE.sub("", cleaned)
-    return cleaned.strip()
-
-
-def _parse_tokens(code_clean: str) -> list[tuple[str, str]]:
-    return [(m.group(1).upper(), m.group(2)) for m in _TOKEN_RE.finditer(code_clean)]
-
-
-def _detect_firmware_skew(code_clean: str) -> str | None:
-    upper = code_clean.upper()
-    if not upper:
-        return None
-    if _SET_SKEW_RE.match(upper):
-        if _SET_SKEW_CLEAR_RE.search(upper):
-            return None
-        return "SET_SKEW"
-    if _SKEW_PROFILE_RE.match(upper):
-        return "SKEW_PROFILE"
-    if _M852_RE.search(upper):
-        return "M852"
-    return None
-
-
-def _fmt_xyz(val: float) -> str:
-    rounded = round(val, 4)
-    if rounded == 0.0:
-        rounded = 0.0
-    return f"{rounded:.4f}"
-
-
-def _fmt_e(val: float) -> str:
-    rounded = round(val, 5)
-    if rounded == 0.0:
-        rounded = 0.0
-    return f"{rounded:.5f}"
-
-
-def _fmt_fixed(val: float, decimals: int = 6) -> str:
-    rounded = round(val, decimals)
-    if rounded == 0.0:
-        rounded = 0.0
-    text = f"{rounded:.{decimals}f}".rstrip("0").rstrip(".")
-    return text if text and text != "-0" else "0"
-
-
 class GCodeProcessor:
     """Streaming single-pass G-code skew compensator."""
 
@@ -253,14 +182,10 @@ class GCodeProcessor:
             raise GCodeProcessingError(
                 f"Non-finite compensated coordinates: X={x_phys}, Y={y_phys}"
             )
-        if st.min_x_emitted is None or x_phys < st.min_x_emitted:
-            st.min_x_emitted = x_phys
-        if st.max_x_emitted is None or x_phys > st.max_x_emitted:
-            st.max_x_emitted = x_phys
-        if st.min_y_emitted is None or y_phys < st.min_y_emitted:
-            st.min_y_emitted = y_phys
-        if st.max_y_emitted is None or y_phys > st.max_y_emitted:
-            st.max_y_emitted = y_phys
+        st.min_x_emitted = x_phys if st.min_x_emitted is None else min(st.min_x_emitted, x_phys)
+        st.max_x_emitted = x_phys if st.max_x_emitted is None else max(st.max_x_emitted, x_phys)
+        st.min_y_emitted = y_phys if st.min_y_emitted is None else min(st.min_y_emitted, y_phys)
+        st.max_y_emitted = y_phys if st.max_y_emitted is None else max(st.max_y_emitted, y_phys)
         if not self.config.bed_bounds.contains(x_phys, y_phys):
             st.out_of_bounds = True
             if self.config.out_of_bounds_policy == "error":
@@ -269,14 +194,6 @@ class GCodeProcessor:
                     f"X=[{st.min_x_emitted}, {st.max_x_emitted}], "
                     f"Y=[{st.min_y_emitted}, {st.max_y_emitted}]"
                 )
-
-    @staticmethod
-    def _extract_role_name(tag_upper: str) -> str | None:
-        if tag_upper.startswith("TYPE:"):
-            return tag_upper[5:].strip()
-        if tag_upper.startswith("FEATURE:"):
-            return tag_upper[8:].strip()
-        return None
 
     def _handle_comment_markers(self, st: _State, comment_part: str) -> None:
         marker = comment_part.strip()
@@ -287,18 +204,10 @@ class GCodeProcessor:
             return
         upper = tag.upper()
 
-        if (
-            upper.startswith("HEADER_BLOCK_START")
-            or upper.startswith("CONFIG_BLOCK_START")
-            or upper.startswith("THUMBNAIL_BLOCK_START")
-        ):
+        if upper.startswith(("HEADER_BLOCK_START", "CONFIG_BLOCK_START", "THUMBNAIL_BLOCK_START")):
             st.in_metadata_block = True
             return
-        if (
-            upper.startswith("HEADER_BLOCK_END")
-            or upper.startswith("CONFIG_BLOCK_END")
-            or upper.startswith("THUMBNAIL_BLOCK_END")
-        ):
+        if upper.startswith(("HEADER_BLOCK_END", "CONFIG_BLOCK_END", "THUMBNAIL_BLOCK_END")):
             st.in_metadata_block = False
             return
         if st.in_metadata_block:
@@ -311,29 +220,19 @@ class GCodeProcessor:
             st.manual_disable = False
             return
 
-        role_name = self._extract_role_name(upper)
+        role_name = extract_role_name(upper)
 
-        if st.region == "PREAMBLE":
-            if upper.startswith("EXECUTABLE_BLOCK_START"):
-                st.saw_exec_block_start = True
-                return
-            if upper.startswith("LAYER_CHANGE") or upper.startswith("CHANGE_LAYER"):
-                st.region = "BODY"
-                st.body_entered = True
-                st.in_custom_block = False
-                return
-            if role_name and role_name != "CUSTOM":
-                st.region = "BODY"
-                st.body_entered = True
-                st.in_custom_block = False
-                return
+        if st.region == "PREAMBLE" and (
+            upper.startswith(("LAYER_CHANGE", "CHANGE_LAYER"))
+            or (role_name and role_name != "CUSTOM")
+        ):
+            st.region = "BODY"
+            st.body_entered = True
+            st.in_custom_block = False
+            return
 
         if st.region == "BODY":
-            if (
-                upper.startswith("EXECUTABLE_BLOCK_END")
-                or upper.startswith("MACHINE_END_GCODE")
-                or upper.startswith("END_GCODE")
-            ):
+            if upper.startswith(("EXECUTABLE_BLOCK_END", "MACHINE_END_GCODE", "END_GCODE")):
                 st.region = "EPILOGUE"
                 st.in_toolchange = False
                 st.toolchange_mode = "none"
@@ -349,10 +248,10 @@ class GCodeProcessor:
                 st.in_toolchange = False
                 st.toolchange_mode = "none"
                 return
-            if upper.startswith("FLUSH_START") or upper.startswith("VFLUSH_START"):
+            if upper.startswith(("FLUSH_START", "VFLUSH_START")):
                 st.in_flush_block = True
                 return
-            if upper.startswith("FLUSH_END") or upper.startswith("VFLUSH_END"):
+            if upper.startswith(("FLUSH_END", "VFLUSH_END")):
                 st.in_flush_block = False
                 return
             if upper.startswith("NOZZLE_CHANGE_START"):
@@ -361,7 +260,7 @@ class GCodeProcessor:
             if upper.startswith("NOZZLE_CHANGE_END"):
                 st.in_nozzle_change = False
                 return
-            if upper.startswith("LAYER_CHANGE") or upper.startswith("CHANGE_LAYER"):
+            if upper.startswith(("LAYER_CHANGE", "CHANGE_LAYER")):
                 st.in_custom_block = False
                 return
             if role_name is not None:
@@ -377,6 +276,44 @@ class GCodeProcessor:
             out_stream.write(f"{text}{sep}{comment_part}{eol}")
         else:
             out_stream.write(f"{text}{eol}")
+
+    @staticmethod
+    def _sync_passthrough_emitted(st: _State, params: dict[str, float]) -> None:
+        if st.abs_xyz:
+            if "X" in params:
+                st.emitted_x = params["X"]
+            if "Y" in params:
+                st.emitted_y = params["Y"]
+            if "Z" in params:
+                st.emitted_z = params["Z"]
+        else:
+            if "X" in params and st.emitted_x is not None:
+                st.emitted_x += params["X"]
+            if "Y" in params and st.emitted_y is not None:
+                st.emitted_y += params["Y"]
+            if "Z" in params and st.emitted_z is not None:
+                st.emitted_z += params["Z"]
+        if "X" in params or "Y" in params:
+            st.emitted_was_skewed = False
+
+    @staticmethod
+    def _build_linear_parts(
+        cmd: str,
+        x_str: str,
+        y_str: str,
+        params: dict[str, float],
+        extra_tokens: list[tuple[str, str]],
+    ) -> list[str]:
+        parts = [cmd, f"X{x_str}", f"Y{y_str}"]
+        if "Z" in params:
+            parts.append(f"Z{fmt_fixed(params['Z'])}")
+        if "E" in params:
+            parts.append(f"E{fmt_e(params['E'])}")
+        if "F" in params:
+            parts.append(f"F{fmt_fixed(params['F'])}")
+        for letter, num_str in extra_tokens:
+            parts.append(f"{letter}{num_str}")
+        return parts
 
     def _handle_linear_move(
         self,
@@ -405,22 +342,7 @@ class GCodeProcessor:
 
         if not st.is_skew_active() or st.x is None or st.y is None:
             out_stream.write(raw_line)
-            if st.abs_xyz:
-                if has_x:
-                    st.emitted_x = params["X"]
-                if has_y:
-                    st.emitted_y = params["Y"]
-                if has_z:
-                    st.emitted_z = params["Z"]
-            else:
-                if has_x and st.emitted_x is not None:
-                    st.emitted_x += params["X"]
-                if has_y and st.emitted_y is not None:
-                    st.emitted_y += params["Y"]
-                if has_z and st.emitted_z is not None:
-                    st.emitted_z += params["Z"]
-            if has_x or has_y:
-                st.emitted_was_skewed = False
+            self._sync_passthrough_emitted(st, params)
             return
 
         z_eff = st.z if st.z is not None else 0.0
@@ -448,19 +370,11 @@ class GCodeProcessor:
                 st.emitted_z = st.z
                 return
 
-            x_str = _fmt_xyz(x_target)
-            y_str = _fmt_xyz(y_target)
+            x_str = fmt_xyz(x_target)
+            y_str = fmt_xyz(y_target)
             x_emit = float(x_str)
             y_emit = float(y_str)
-            parts = [cmd, f"X{x_str}", f"Y{y_str}"]
-            if has_z:
-                parts.append(f"Z{_fmt_fixed(params['Z'])}")
-            if has_e:
-                parts.append(f"E{_fmt_e(params['E'])}")
-            if "F" in params:
-                parts.append(f"F{_fmt_fixed(params['F'])}")
-            for letter, num_str in extra_tokens:
-                parts.append(f"{letter}{num_str}")
+            parts = self._build_linear_parts(cmd, x_str, y_str, params, extra_tokens)
 
             self._record_emitted_xy(st, x_emit, y_emit)
             self._emit_line(out_stream, " ".join(parts), comment_part, eol)
@@ -494,19 +408,11 @@ class GCodeProcessor:
             st.emitted_z = st.z
             return
 
-        dx_str = _fmt_xyz(dx_target)
-        dy_str = _fmt_xyz(dy_target)
+        dx_str = fmt_xyz(dx_target)
+        dy_str = fmt_xyz(dy_target)
         dx_emit = float(dx_str)
         dy_emit = float(dy_str)
-        parts = [cmd, f"X{dx_str}", f"Y{dy_str}"]
-        if has_z:
-            parts.append(f"Z{_fmt_fixed(params['Z'])}")
-        if has_e:
-            parts.append(f"E{_fmt_e(params['E'])}")
-        if "F" in params:
-            parts.append(f"F{_fmt_fixed(params['F'])}")
-        for letter, num_str in extra_tokens:
-            parts.append(f"{letter}{num_str}")
+        parts = self._build_linear_parts(cmd, dx_str, dy_str, params, extra_tokens)
 
         new_emitted_x = st.emitted_x + dx_emit
         new_emitted_y = st.emitted_y + dy_emit
@@ -572,22 +478,7 @@ class GCodeProcessor:
                 st.z = z1
             if has_e:
                 st.e = params["E"] if st.abs_e else st.e + params["E"]
-            if st.abs_xyz:
-                if "X" in params:
-                    st.emitted_x = params["X"]
-                if "Y" in params:
-                    st.emitted_y = params["Y"]
-                if "Z" in params:
-                    st.emitted_z = params["Z"]
-            else:
-                if "X" in params and st.emitted_x is not None:
-                    st.emitted_x += params["X"]
-                if "Y" in params and st.emitted_y is not None:
-                    st.emitted_y += params["Y"]
-                if "Z" in params and st.emitted_z is not None:
-                    st.emitted_z += params["Z"]
-            if "X" in params or "Y" in params:
-                st.emitted_was_skewed = False
+            self._sync_passthrough_emitted(st, params)
             out_stream.write(raw_line)
             return
 
@@ -640,8 +531,8 @@ class GCodeProcessor:
                 x_comp, y_comp, _ = compensate_point(vx, vy, vz, self._pivot, self.config.factors)
                 parts = ["G1"]
                 if st.abs_xyz:
-                    x_str = _fmt_xyz(x_comp)
-                    y_str = _fmt_xyz(y_comp)
+                    x_str = fmt_xyz(x_comp)
+                    y_str = fmt_xyz(y_comp)
                     x_emit = float(x_str)
                     y_emit = float(y_str)
                     parts.extend([f"X{x_str}", f"Y{y_str}"])
@@ -650,8 +541,8 @@ class GCodeProcessor:
                     st.emitted_y = y_emit
                 else:
                     assert st.emitted_x is not None and st.emitted_y is not None
-                    dx_str = _fmt_xyz(x_comp - st.emitted_x)
-                    dy_str = _fmt_xyz(y_comp - st.emitted_y)
+                    dx_str = fmt_xyz(x_comp - st.emitted_x)
+                    dy_str = fmt_xyz(y_comp - st.emitted_y)
                     new_emitted_x = st.emitted_x + float(dx_str)
                     new_emitted_y = st.emitted_y + float(dy_str)
                     self._record_emitted_xy(st, new_emitted_x, new_emitted_y)
@@ -661,19 +552,19 @@ class GCodeProcessor:
 
                 if has_z_change:
                     z_out = vz if st.abs_xyz else (vz - prev_z)
-                    parts.append(f"Z{_fmt_xyz(z_out)}")
+                    parts.append(f"Z{fmt_xyz(z_out)}")
                     prev_z = vz
 
                 if has_e:
                     if st.abs_e:
-                        parts.append(f"E{_fmt_e(e_start + cum_e)}")
+                        parts.append(f"E{fmt_e(e_start + cum_e)}")
                     else:
                         e_step = round(cum_e, 5) - round(prev_cum_e, 5)
-                        parts.append(f"E{_fmt_e(e_step)}")
+                        parts.append(f"E{fmt_e(e_step)}")
                     prev_cum_e = cum_e
 
                 if idx == 0 and f_val is not None:
-                    parts.append(f"F{_fmt_fixed(f_val)}")
+                    parts.append(f"F{fmt_fixed(f_val)}")
 
                 line_comment = comment_part if idx == 0 else ""
                 self._emit_line(out_stream, " ".join(parts), line_comment, eol or "\n")
@@ -704,7 +595,7 @@ class GCodeProcessor:
         cancel_check: Callable[[], bool] | None = None,
     ) -> None:
         if st.region == "PREAMBLE":
-            fw_cmd = _detect_firmware_skew(code_clean)
+            fw_cmd = detect_firmware_skew(code_clean)
             if fw_cmd is not None:
                 st.firmware_skew_detected = fw_cmd
                 if not self.config.allow_firmware_skew_coexistence:
@@ -714,12 +605,12 @@ class GCodeProcessor:
                     )
 
         first_word = code_clean.split(None, 1)[0]
-        gm_match = _GM_OPCODE_RE.match(first_word)
+        gm_match = parse_gm_opcode(first_word)
         if gm_match is None:
             out_stream.write(raw_line)
             return
         if gm_match.group(1).upper() == "M":
-            m_match = _M_OPCODE_RE.match(first_word)
+            m_match = parse_m_opcode(first_word)
             if m_match is not None:
                 m_num = float(m_match.group(1))
                 if math.isclose(m_num, 82.0, abs_tol=1e-6):
@@ -739,7 +630,7 @@ class GCodeProcessor:
             out_stream.write(raw_line)
             return
 
-        tokens = _parse_tokens(code_clean)
+        tokens = parse_tokens(code_clean)
         if not tokens:
             out_stream.write(raw_line)
             return
@@ -841,38 +732,26 @@ class GCodeProcessor:
             if "E" in params:
                 st.e = params["E"]
             if "X" in params:
-                st.x = params["X"]
-                st.emitted_x = params["X"]
+                st.x = st.emitted_x = params["X"]
                 st.emitted_was_skewed = False
             if "Y" in params:
-                st.y = params["Y"]
-                st.emitted_y = params["Y"]
+                st.y = st.emitted_y = params["Y"]
                 st.emitted_was_skewed = False
             if "Z" in params:
-                st.z = params["Z"]
-                st.emitted_z = params["Z"]
+                st.z = st.emitted_z = params["Z"]
             out_stream.write(raw_line)
             return
 
         if motion_cmd == "G28":
-            g28_rest = _G28_PREFIX_RE.sub("", code_clean, count=1)
-            homed_axes = {m.group(1).upper() for m in _G28_AXIS_RE.finditer(g28_rest)}
-            if not homed_axes:
-                st.x = st.y = st.z = None
-                st.emitted_x = st.emitted_y = st.emitted_z = None
+            axes = extract_g28_axes(code_clean) or {"X", "Y", "Z"}
+            if "X" in axes:
+                st.x = st.emitted_x = None
                 st.emitted_was_skewed = False
-            else:
-                if "X" in homed_axes:
-                    st.x = None
-                    st.emitted_x = None
-                    st.emitted_was_skewed = False
-                if "Y" in homed_axes:
-                    st.y = None
-                    st.emitted_y = None
-                    st.emitted_was_skewed = False
-                if "Z" in homed_axes:
-                    st.z = None
-                    st.emitted_z = None
+            if "Y" in axes:
+                st.y = st.emitted_y = None
+                st.emitted_was_skewed = False
+            if "Z" in axes:
+                st.z = st.emitted_z = None
             out_stream.write(raw_line)
 
     def process_stream(
@@ -883,7 +762,7 @@ class GCodeProcessor:
     ) -> SliceStats:
         """Stream G-code from `in_stream` to `out_stream` applying skew compensation."""
         factors = self.config.factors
-        safe_profile = _sanitize_header_profile_name(self.config.profile_name)
+        safe_profile = sanitize_header_profile_name(self.config.profile_name)
         out_stream.write(
             f'; SKEWSHIFT_APPLIED profile="{safe_profile}" '
             f"s_xy={factors.s_xy:.6f} s_xz={factors.s_xz:.6f} s_yz={factors.s_yz:.6f}\n"
@@ -911,10 +790,10 @@ class GCodeProcessor:
                 out_stream.write(raw_line)
                 continue
 
-            code_part, comment_part, eol = _split_line(raw_line)
+            code_part, comment_part, eol = split_line(raw_line)
             if comment_part:
                 self._handle_comment_markers(st, comment_part)
-            code_clean = _strip_lexical_wrappers(code_part)
+            code_clean = strip_lexical_wrappers(code_part)
             if not code_clean:
                 out_stream.write(raw_line)
                 continue
@@ -1001,80 +880,7 @@ def rewrite_gcode_atomic(
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint for standalone G-code skew processing and benchmarking."""
-    parser = argparse.ArgumentParser(
-        prog="skewshift",
-        description="Apply SkewShift compensation to an ASCII G-code file.",
-    )
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    parser.add_argument("--input", required=True, type=Path, help="Input .gcode path")
-    parser.add_argument("--output", required=True, type=Path, help="Output .gcode path")
-    parser.add_argument("--profile", default="cli", help="Profile label for header marker")
-    parser.add_argument("--s-xy", type=float, default=0.0)
-    parser.add_argument("--s-xz", type=float, default=0.0)
-    parser.add_argument("--s-yz", type=float, default=0.0)
-    parser.add_argument(
-        "--bounds",
-        default="0,256,0,256",
-        help="Bed bounds as min_x,max_x,min_y,max_y",
-    )
-    parser.add_argument("--policy", choices=("error", "log"), default="error")
-    parser.add_argument(
-        "--verify-idempotent",
-        action="store_true",
-        help="Verify that header marker is present and a second pass preserves output cleanly.",
-    )
-    args = parser.parse_args(argv)
+    """Backwards-compatible delegate to `skewshift.cli.main`."""
+    from skewshift.cli import main as cli_main
 
-    try:
-        bounds_vals = [float(v) for v in args.bounds.split(",")]
-    except ValueError as exc:
-        parser.error(f"--bounds must be 4 comma-separated floats: {exc}")
-    if len(bounds_vals) != 4:
-        parser.error("--bounds must have 4 comma-separated floats")
-
-    try:
-        head = args.input.read_bytes()[:4096]
-    except OSError as exc:
-        print(f"skewshift error: unable to read input {args.input}: {exc}", file=sys.stderr)
-        return 1
-
-    if head[:4] == b"GCDE":
-        print(
-            "skewshift error: binary G-code (.bgcode) is unsupported; export ASCII .gcode.",
-            file=sys.stderr,
-        )
-        return 1
-    if has_applied_marker(head):
-        print(
-            f"skewshift error: {args.input} already contains ; SKEWSHIFT_APPLIED.",
-            file=sys.stderr,
-        )
-        return 1
-
-    try:
-        config = ProcessorConfig(
-            profile_name=args.profile,
-            factors=SkewFactors(s_xy=args.s_xy, s_xz=args.s_xz, s_yz=args.s_yz),
-            bed_bounds=BedBounds(*bounds_vals),
-            out_of_bounds_policy=args.policy,
-        )
-        processor = GCodeProcessor(config)
-        stats = rewrite_gcode_atomic(processor, args.input, args.output)
-
-        if args.verify_idempotent:
-            out_head = args.output.read_bytes()[:4096]
-            if not has_applied_marker(out_head):
-                raise GCodeProcessingError(
-                    "Idempotency check failed: output missing ; SKEWSHIFT_APPLIED header"
-                )
-    except (OSError, ValueError, OverflowError, GCodeProcessingError) as exc:
-        print(f"skewshift error: {exc}", file=sys.stderr)
-        return 1
-
-    print(stats)
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    return cli_main(argv)

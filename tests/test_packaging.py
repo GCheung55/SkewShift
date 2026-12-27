@@ -20,6 +20,8 @@ def test_version_single_source_of_truth() -> None:
 
 def test_pep561_py_typed_marker_present() -> None:
     assert resources.files("skewshift").joinpath("py.typed").is_file()
+    assert resources.files("skewshift").joinpath("ui", "config.html").is_file()
+    assert resources.files("skewshift").joinpath("ui", "page.html").is_file()
 
 
 def test_pyproject_uses_dynamic_version_and_dependency_groups() -> None:
