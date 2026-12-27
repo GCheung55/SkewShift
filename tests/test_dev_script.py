@@ -152,3 +152,61 @@ def test_main_cli_check_docs_and_error_exit(capsys: pytest.CaptureFixture[str]) 
 
     assert dev.main(["bump", "not-semver"]) == 1
     assert "dev.py error:" in capsys.readouterr().err
+
+
+def test_check_docs_reference_links_and_balanced_parentheses(tmp_path: Path) -> None:
+    docs_dir = tmp_path / "docs"
+    docs_dir.mkdir()
+    (docs_dir / "note(1).md").write_text("# Note\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text(
+        "Valid [paren](docs/note(1).md) and [ref].\n\n[ref]: docs/note(1).md\n",
+        encoding="utf-8",
+    )
+    assert dev.check_docs(repo_root=tmp_path) == 2
+
+    # Broken reference-style link definition is caught.
+    (tmp_path / "README.md").write_text("See [bad].\n\n[bad]: missing.md\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"broken reference link: missing\.md"):
+        dev.check_docs(repo_root=tmp_path)
+
+    # Disallowed relative reference-style link in docs/orca-cloud.md is caught.
+    (tmp_path / "README.md").write_text("# OK\n", encoding="utf-8")
+    (docs_dir / "orca-cloud.md").write_text(
+        ("SkewShift description text. " * 5) + "\n\n[rel]: ../README.md\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"must use a full https:// URL"):
+        dev.check_docs(repo_root=tmp_path)
+
+    # Missing target with balanced parentheses is caught.
+    (docs_dir / "orca-cloud.md").unlink()
+    (tmp_path / "README.md").write_text("See [bad](docs/missing(1).md).\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"broken link: docs/missing\(1\)\.md"):
+        dev.check_docs(repo_root=tmp_path)
+
+
+def test_run_tests_arc_detection_catches_padded_and_spaceless_arcs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert dev._line_has_arc_command("G2 X10 Y10 I5 J0") is True
+    assert dev._line_has_arc_command("G02 X10 Y10 I5 J0") is True
+    assert dev._line_has_arc_command("G3X10Y10I5J0") is True
+    assert dev._line_has_arc_command("G03X10Y10R5") is True
+    assert dev._line_has_arc_command("G20") is False
+    assert dev._line_has_arc_command("G21") is False
+    assert dev._line_has_arc_command("G28 X Y") is False
+    assert dev._line_has_arc_command("G1 X10 Y10 ; G2 comment") is False
+
+    fixture = tmp_path / "tests" / "fixtures" / "marlin.gcode"
+    fixture.parent.mkdir(parents=True)
+    fixture.write_text("; LAYER_CHANGE\nG1 X10 Y10\n", encoding="utf-8")
+
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if "--output" in cmd:
+            out_path = Path(cmd[cmd.index("--output") + 1])
+            out_path.write_text("; SKEWSHIFT_APPLIED\nG02X10Y10I5J0\n", encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(ValueError, match="still contains arc move"):
+        dev.run_tests(repo_root=tmp_path)

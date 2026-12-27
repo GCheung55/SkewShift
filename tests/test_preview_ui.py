@@ -89,3 +89,58 @@ def test_main_cli_writes_output_no_open_and_rejects_bad_profiles(
 
     assert preview_ui.main(["--profiles", "{invalid", "--no-open"]) == 1
     assert "preview_ui error:" in capsys.readouterr().err
+
+
+def test_preview_mock_bridge_script_computes_factors() -> None:
+    html = preview_ui.build_preview_html(view="page", theme="dark")
+    assert "computeMockFactors" in html
+    assert "Math.tan" in html
+    assert "cosAlpha" in html
+
+
+@pytest.mark.ui
+def test_preview_page_save_profile_computes_diagonal_and_angle_factors() -> None:
+    sync_api = pytest.importorskip(
+        "playwright.sync_api",
+        reason="Install optional [ui] dependency to run browser tests",
+    )
+    html = preview_ui.build_preview_html(view="page", theme="dark")
+    with sync_api.sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.route(
+                "https://skewshift.local/preview.html",
+                lambda route: route.fulfill(
+                    status=200,
+                    content_type="text/html; charset=utf-8",
+                    body=html,
+                ),
+            )
+            page.goto("https://skewshift.local/preview.html", wait_until="domcontentloaded")
+            page.wait_for_selector('#profileList button:has-text("X1C-Demo")')
+
+            # Save a diagonal profile and verify tangent factor is computed (not 0).
+            page.click("#newProfileBtn")
+            page.fill("#profileNameInput", "Diag-Calc")
+            page.fill("#plane-xy-ac", "141.52")
+            page.fill("#plane-xy-bd", "141.30")
+            page.fill("#plane-xy-ad", "100.01")
+            page.click("#saveProfileBtn")
+            page.wait_for_selector('#profileList button:has-text("Diag-Calc")')
+            page.click("#modeTangent")
+            xy_tangent = float(page.locator("#plane-xy-tangent").input_value())
+            assert xy_tangent == pytest.approx(0.001556, abs=1e-5)
+
+            # Save an angle profile and verify tangent factor is computed.
+            page.click("#newProfileBtn")
+            page.fill("#profileNameInput", "Angle-Calc")
+            page.click("#modeAngle")
+            page.fill("#plane-xy-angle", "0.25")
+            page.click("#saveProfileBtn")
+            page.wait_for_selector('#profileList button:has-text("Angle-Calc")')
+            page.click("#modeTangent")
+            angle_tangent = float(page.locator("#plane-xy-tangent").input_value())
+            assert angle_tangent == pytest.approx(0.004363, abs=1e-5)
+        finally:
+            browser.close()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -67,8 +68,8 @@ def test_python_m_skewshift_version_and_gcode_processing(tmp_path: Path) -> None
     lines = out_gcode.read_text(encoding="utf-8").splitlines()
     assert lines[0].startswith('; SKEWSHIFT_APPLIED profile="cli"')
     for line in lines:
-        code = line.split(";", 1)[0].strip().upper()
-        assert not code.startswith(("G2 ", "G3 "))
+        code = line.split(";", 1)[0].strip()
+        assert not re.search(r"(?:^|\s)G0*[23](?![\d.])", code, re.IGNORECASE)
 
     # Re-running against already-compensated output exits cleanly with code 1.
     rc_dup = main(

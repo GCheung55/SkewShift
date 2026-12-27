@@ -155,6 +155,44 @@ def _build_mock_bridge_script(
     }}
   }}
 
+  function computeMockFactors(profile) {{
+    const mode = profile && profile.input_mode ? profile.input_mode : "diagonal";
+    const factors = {{ s_xy: 0.0, s_xz: 0.0, s_yz: 0.0 }};
+    const planes = ["xy", "xz", "yz"];
+    for (const p of planes) {{
+      if (mode === "diagonal") {{
+        const m = profile && profile.measurements && profile.measurements[p];
+        if (m && Number.isFinite(m.ac) && Number.isFinite(m.bd)) {{
+          const acSq = m.ac * m.ac;
+          const bdSq = m.bd * m.bd;
+          let cosAlpha = 0.0;
+          if (Number.isFinite(m.ad)) {{
+            const abSq = 0.5 * (acSq + bdSq) - m.ad * m.ad;
+            if (abSq > 0) {{
+              cosAlpha = (acSq - bdSq) / (4.0 * Math.sqrt(abSq) * m.ad);
+            }}
+          }} else {{
+            cosAlpha = (acSq - bdSq) / (acSq + bdSq);
+          }}
+          if (Math.abs(cosAlpha) < 1.0) {{
+            factors["s_" + p] = cosAlpha / Math.sqrt(1.0 - cosAlpha * cosAlpha);
+          }}
+        }}
+      }} else if (mode === "angle") {{
+        const ang = profile && profile.angles_deg && profile.angles_deg[p];
+        if (Number.isFinite(ang)) {{
+          factors["s_" + p] = Math.tan((ang * Math.PI) / 180.0);
+        }}
+      }} else {{
+        const raw = profile && profile.factors && profile.factors["s_" + p];
+        if (Number.isFinite(raw)) {{
+          factors["s_" + p] = raw;
+        }}
+      }}
+    }}
+    return factors;
+  }}
+
   function syncState() {{
     emit({{
       type: "state_sync",
@@ -187,7 +225,9 @@ def _build_mock_bridge_script(
         if (msg.previous_name && msg.previous_name !== name) {{
           delete store.profiles[msg.previous_name];
         }}
-        store.profiles[name] = Object.assign({{}}, msg.profile || {{}}, {{
+        const profileData = msg.profile || {{}};
+        store.profiles[name] = Object.assign({{}}, profileData, {{
+          factors: computeMockFactors(profileData),
           updated_at: new Date().toISOString(),
         }});
         syncState();
@@ -296,7 +336,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--out",
         dest="out_path",
         default=None,
-        help="Optional output HTML path (default creates a temporary .html file).",
+        help=(
+            "Optional output HTML path "
+            "(default writes a persistent temp .html file in the OS temp dir)."
+        ),
     )
     parser.add_argument(
         "--no-open",

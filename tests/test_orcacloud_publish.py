@@ -84,7 +84,7 @@ def test_publish_orcacloud_workflow_hardens_permissions_integrity_and_transport(
 
     # Exact versioned wheel & SHA256SUMS verification before publishing; no wildcard globbing.
     for required_fragment in (
-        'expected_wheel="skewshift-${GITHUB_REF_NAME#v}-py3-none-any.whl"',
+        'expected_wheel="skewshift-${RELEASE_TAG#v}-py3-none-any.whl"',
         '--pattern "$expected_wheel"',
         '--pattern "SHA256SUMS.txt"',
         "(cd dist && sha256sum -c SHA256SUMS.txt)",
@@ -109,3 +109,35 @@ def test_release_doc_mentions_orcacloud_environment() -> None:
     release_doc = RELEASE_DOC.read_text(encoding="utf-8")
     assert "`orcacloud`" in release_doc
     assert "Settings > Environments" in release_doc
+
+
+def test_release_workflow_runs_lint_typecheck_and_doc_checks() -> None:
+    workflow = RELEASE_WORKFLOW.read_text(encoding="utf-8")
+    for required_fragment in (
+        "ruff check .",
+        "ruff format --check .",
+        "mypy src scripts",
+        "python3 scripts/dev.py check-docs",
+    ):
+        assert required_fragment in workflow, f"Missing {required_fragment!r} in release.yml"
+
+
+def test_publish_orcacloud_workflow_validates_release_tag_and_docs() -> None:
+    workflow = ORCACLOUD_WORKFLOW.read_text(encoding="utf-8")
+    for required_fragment in (
+        'RELEASE_TAG: "${{ github.event.release.tag_name }}"',
+        r'[[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]',
+        'expected_wheel="skewshift-${RELEASE_TAG#v}-py3-none-any.whl"',
+        'version="${RELEASE_TAG#v}"',
+        "python3 scripts/dev.py check-docs",
+    ):
+        assert required_fragment in workflow, (
+            f"Missing {required_fragment!r} in publish-orcacloud.yml"
+        )
+    assert "GITHUB_REF_NAME" not in workflow
+
+
+def test_dependabot_monitors_github_actions_and_pip() -> None:
+    dependabot = (REPO_ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
+    assert 'package-ecosystem: "github-actions"' in dependabot
+    assert 'package-ecosystem: "pip"' in dependabot

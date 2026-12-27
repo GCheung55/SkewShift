@@ -43,6 +43,17 @@ jobs:
       - name: Install package with dev dependencies
         run: python -m pip install --upgrade pip build && pip install --group dev -e .
 
+      - name: Run Ruff lint and formatting checks
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Run mypy type check
+        run: mypy src scripts
+
+      - name: Validate documentation links and Orca Cloud listing
+        run: python3 scripts/dev.py check-docs
+
       - name: Run pytest
         run: pytest -m "not ui"
 
