@@ -487,3 +487,153 @@ def test_cancellation_polled_during_large_arc_emission() -> None:
         GCodeProcessor(cfg).process_stream(io.StringIO(gcode), out, cancel_check=cancel_immediately)
     assert checks == 1
     assert len(out.getvalue().splitlines()) < 300
+
+
+def test_fixed_point_z_and_f_formatting_avoids_scientific_notation_and_truncation() -> None:
+    gcode = (
+        "; LAYER_CHANGE\n"
+        "G90\n"
+        "G1 X100 Y100 Z100.0125 F1000000\n"
+        "G1 X105 Y100 Z250.0005\n"
+        "G91\n"
+        "G1 X1 Y0 Z0.00005\n"
+        "G90\n"
+        "G2 X115 Y100 I5 J0 F1000000\n"
+    )
+    out_txt, stats = _run(gcode, s_xy=0.01, s_xz=0.0, s_yz=0.0)
+    assert stats.arcs_linearized == 1
+    assert "Z100.0125" in out_txt
+    assert "Z250.0005" in out_txt
+    assert "Z0.00005" in out_txt
+    assert "F1000000" in out_txt
+    for line in out_txt.splitlines():
+        code = line.split(";", 1)[0]
+        assert not re.search(r"[ZF][+-]?\d+(?:\.\d+)?[eE][+-]?\d+", code), (
+            f"Unexpected scientific notation in G-code line: {line}"
+        )
+
+
+def test_m486_and_sd_commands_do_not_corrupt_modal_state_or_trigger_g20() -> None:
+    gcode = (
+        "; LAYER_CHANGE\n"
+        "G90\n"
+        "G1 X100 Y100 Z0.2\n"
+        "M486 Apart_g91\n"
+        "M486 ABracket_G20\n"
+        "M23 /g20/part_m82.gcode\n"
+        "G1 X120 Y100\n"
+    )
+    out_txt, _ = _run(gcode, s_xy=0.01)
+    lines = out_txt.splitlines()
+    # Pivot is (128, 128); at X=120, Y=100, s_xy=0.01 -> X' = 120 - (100 - 128) * 0.01 = 120.2800
+    assert "G1 X120.2800 Y100.0000" in lines
+
+
+def test_partial_g28_preserves_unhomed_axes() -> None:
+    gcode_x = "; LAYER_CHANGE\nG90\nG1 X100 Y150 Z0.2\nG28 X\nG1 X120\n"
+    out_x, _ = _run(gcode_x, s_xy=0.01)
+    # Y=150 preserved -> X' = 120 - (150 - 128) * 0.01 = 119.7800
+    assert "G1 X119.7800 Y150.0000" in out_x.splitlines()
+
+    gcode_z = "; LAYER_CHANGE\nG90\nG1 X100 Y150 Z0.2\nG28 Z\nG1 X120\n"
+    out_z, _ = _run(gcode_z, s_xy=0.01)
+    assert "G1 X119.7800 Y150.0000" in out_z.splitlines()
+
+
+def test_paused_region_e_only_and_g91_moves_preserve_physical_cursor() -> None:
+    gcode_e_then_g91 = (
+        "; LAYER_CHANGE\n"
+        "G90\n"
+        "G1 X100 Y100 Z50.0\n"
+        "; SKEW_DISABLE\n"
+        "G1 E-0.8 F1800\n"
+        "; SKEW_ENABLE\n"
+        "G91\n"
+        "G1 X10 Y0\n"
+    )
+    out_txt, _ = _run(gcode_e_then_g91, s_xy=0.0, s_xz=0.02, s_yz=0.0)
+    # Physical X stayed at 99.0000 during E-only retract; +10 mm relative move must emit X10.0000.
+    assert "G1 X10.0000 Y0.0000" in out_txt.splitlines()
+
+    gcode_e_then_z = (
+        "; LAYER_CHANGE\n"
+        "G90\n"
+        "G1 X100 Y100 Z50.0\n"
+        "; SKEW_DISABLE\n"
+        "G1 E-0.8 F1800\n"
+        "; SKEW_ENABLE\n"
+        "G1 Z60.0\n"
+    )
+    out_z, _ = _run(gcode_e_then_z, s_xy=0.0, s_xz=0.02, s_yz=0.0)
+    assert "G1 X98.8000 Y100.0000 Z60" in out_z.splitlines()
+
+    gcode_paused_g91 = (
+        "; LAYER_CHANGE\n"
+        "G90\n"
+        "G1 X100 Y100 Z50.0\n"
+        "; SKEW_DISABLE\n"
+        "G91\n"
+        "G1 X10 Y0\n"
+        "; SKEW_ENABLE\n"
+        "G1 X5 Y0\n"
+    )
+    out_paused_g91, _ = _run(gcode_paused_g91, s_xy=0.0, s_xz=0.02, s_yz=0.0)
+    assert "G1 X5.0000 Y0.0000" in out_paused_g91.splitlines()
+
+
+def test_g2_g3_p_k_mid_body_g92_and_extra_linear_tokens() -> None:
+    with pytest.raises(GCodeProcessingError, match=r"P"):
+        _run("; LAYER_CHANGE\nG90\nG1 X100 Y100 Z0.2\nG2 X150 Y100 I25 J0 P2\n")
+
+    with pytest.raises(GCodeProcessingError, match=r"K"):
+        _run("; LAYER_CHANGE\nG90\nG1 X100 Y100 Z0.2\nG2 X150 Y100 I25 J0 K1\n")
+
+    # Paused-body G92 X/Y must still be rejected.
+    with pytest.raises(GCodeProcessingError, match=r"G92 X/Y"):
+        _run("; LAYER_CHANGE\nG90\nG1 X100 Y100 Z0.2\n; SKEW_DISABLE\nG92 X0 Y0\n")
+
+    # Mid-body G92 Z with non-zero XZ/YZ skew must be rejected.
+    with pytest.raises(GCodeProcessingError, match=r"G92 Z"):
+        _run("; LAYER_CHANGE\nG90\nG1 X100 Y100 Z0.2\nG92 Z0.0\n", s_xy=0.0, s_xz=0.01)
+
+    # Extra linear parameter tokens (e.g., laser/tool S1) are preserved on rewrite.
+    out_extra, _ = _run("; LAYER_CHANGE\nG90\nG1 X100 Y100 Z0.2 S1\n", s_xy=0.01)
+    assert "G1 X100.2800 Y100.0000 Z0.2 S1" in out_extra.splitlines()
+
+    # Extra linear parameter tokens are also preserved in G91 relative mode.
+    out_extra_g91, _ = _run(
+        "; LAYER_CHANGE\nG90\nG1 X100 Y100 Z0.2\nG91\nG1 X10 Y0 S1\n",
+        s_xy=0.01,
+    )
+    assert "G1 X10.0000 Y0.0000 S1" in out_extra_g91.splitlines()
+
+    # Paused helical arcs in both G90 and G91 pass through verbatim and track emitted axes.
+    paused_arcs_gcode = (
+        "; LAYER_CHANGE\n"
+        "G90\n"
+        "G1 X100 Y100 Z50.0\n"
+        "; SKEW_DISABLE\n"
+        "G2 X120 Y120 Z51.0 I10 J10 E0.5\n"
+        "G91\n"
+        "G2 X10 Y10 Z1.0 I5 J5 E0.2\n"
+        "; SKEW_ENABLE\n"
+        "G1 X5 Y0\n"
+    )
+    out_paused_arcs, _ = _run(paused_arcs_gcode, s_xy=0.0, s_xz=0.02, s_yz=0.0)
+    assert "G2 X120 Y120 Z51.0 I10 J10 E0.5" in out_paused_arcs.splitlines()
+    assert "G2 X10 Y10 Z1.0 I5 J5 E0.2" in out_paused_arcs.splitlines()
+    # After paused G90 arc to (120,120,51) and G91 arc by (10,10,1) -> logical (130,130,52),
+    # emitted_x=130.0; next G91 X5 -> x_comp=135 - 52*0.02 = 133.96 -> dx=3.9600.
+    assert "G1 X3.9600 Y0.0000" in out_paused_arcs.splitlines()
+
+    # Preamble G92 X/Y/Z initializes logical and emitted cursors; mid-body G92 Z works
+    # when XZ/YZ skew are both zero.
+    out_g92, _ = _run(
+        "G92 X10 Y20 Z0.5\n; LAYER_CHANGE\nG91\nG1 X5 Y5\nG92 Z0.5\n",
+        s_xy=0.01,
+        s_xz=0.0,
+        s_yz=0.0,
+    )
+    assert "G92 X10 Y20 Z0.5" in out_g92.splitlines()
+    # Pivot (128,128): (10,20)+(5,5)->(15,25); x_comp=15-(25-128)*0.01=16.03 -> dx=6.0300
+    assert "G1 X6.0300 Y5.0000" in out_g92.splitlines()
