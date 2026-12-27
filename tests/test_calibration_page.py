@@ -296,3 +296,34 @@ def test_page_rejects_new_profile_collision_when_allow_overwrite_false(tmp_path:
         assert err_bool["type"] == "error"
         assert err_bool["code"] == "validation_error"
         assert "allow_overwrite must be a boolean" in err_bool["message"]
+
+
+def test_stl_integrity_check_and_skip_unchanged_rewrite(tmp_path: Path) -> None:
+    with install_orca_stub(tmp_path) as stub:
+        page = stub.get_capability(PAGE_NAME)
+        page.on_message({"type": "export_calibration_stls"})
+        stl_paths = page.posted_messages[-1]["stl_paths"]
+        xy_path = Path(stl_paths["xy"])
+        initial_stat = xy_path.stat()
+
+        # Second export skips rewriting identical STL bytes (inode & mtime preserved).
+        page.on_message({"type": "export_calibration_stls"})
+        second_stat = xy_path.stat()
+        assert second_stat.st_ino == initial_stat.st_ino
+        assert second_stat.st_mtime_ns == initial_stat.st_mtime_ns
+
+        # Truncate/corrupt one STL -> ready reports stl_paths=None.
+        xy_path.write_bytes(b"corrupt")
+        page.on_message({"type": "ready"})
+        assert page.posted_messages[-1]["stl_paths"] is None
+
+        # Re-export repairs the corrupted STL back to exact bundled bytes.
+        page.on_message({"type": "export_calibration_stls"})
+        expected_bytes = (
+            resources.files("skewshift")
+            .joinpath("assets", CALIBRATION_STL_FILES["xy"])
+            .read_bytes()
+        )
+        assert xy_path.read_bytes() == expected_bytes
+        page.on_message({"type": "ready"})
+        assert page.posted_messages[-1]["stl_paths"] == stl_paths

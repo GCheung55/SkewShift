@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import math
+import os
 import re
+import stat
 import sys
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, TextIO
+from typing import Any, Literal, TextIO, cast
 
 from skewshift import __version__
 from skewshift.arc_engine import iter_linearized_arc
@@ -33,6 +37,14 @@ _HEADER_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f\u0085\u2028\u2029]+")
 _SYNTH_EPS = 1e-4
 _CANCEL_POLL_INTERVAL = 50_000
 _ARC_CANCEL_POLL_INTERVAL = 256
+APPLIED_MARKER_RE: re.Pattern[bytes] = re.compile(
+    rb"^(?:\xef\xbb\xbf)?; SKEWSHIFT_APPLIED\b", re.MULTILINE
+)
+
+
+def has_applied_marker(head: bytes) -> bool:
+    """Return True when `head` contains a line-start `; SKEWSHIFT_APPLIED` marker."""
+    return APPLIED_MARKER_RE.search(head) is not None
 
 
 class GCodeProcessingError(Exception):
@@ -879,6 +891,8 @@ class GCodeProcessor:
 
         st = _State()
         for line_no, raw_line in enumerate(in_stream, start=1):
+            if line_no == 1 and raw_line.startswith("\ufeff"):
+                raw_line = raw_line[1:]
             st.lines_total += 1
             if (
                 cancel_check is not None
@@ -941,6 +955,51 @@ class GCodeProcessor:
         )
 
 
+def rewrite_gcode_atomic(
+    processor: GCodeProcessor,
+    input_path: Path,
+    output_path: Path,
+    *,
+    cancel_check: Callable[[], bool] | None = None,
+    temp_file_factory: Callable[..., Any] = tempfile.NamedTemporaryFile,
+) -> SliceStats:
+    """Stream G-code through `processor` into a sibling temp file and swap atomically."""
+    mode_source = output_path if output_path.exists() else input_path
+    target_mode = stat.S_IMODE(mode_source.stat().st_mode)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with (
+            input_path.open("r", encoding="utf-8-sig", errors="replace") as fin,
+            temp_file_factory(
+                mode="w",
+                encoding="utf-8",
+                newline="",
+                dir=output_path.parent,
+                prefix=f".{output_path.name}.",
+                suffix=".skew.tmp",
+                delete=False,
+            ) as fout,
+        ):
+            tmp_path = Path(fout.name)
+            stats = processor.process_stream(
+                fin,
+                cast(TextIO, fout),
+                cancel_check=cancel_check,
+            )
+            fout.flush()
+            os.fsync(fout.fileno())
+        with contextlib.suppress(OSError):
+            os.chmod(tmp_path, target_mode)
+        os.replace(tmp_path, output_path)
+        tmp_path = None
+        return stats
+    finally:
+        if tmp_path is not None:
+            with contextlib.suppress(OSError):
+                tmp_path.unlink(missing_ok=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for standalone G-code skew processing and benchmarking."""
     parser = argparse.ArgumentParser(
@@ -986,7 +1045,7 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
-    if b"; SKEWSHIFT_APPLIED" in head:
+    if has_applied_marker(head):
         print(
             f"skewshift error: {args.input} already contains ; SKEWSHIFT_APPLIED.",
             file=sys.stderr,
@@ -1001,16 +1060,11 @@ def main(argv: list[str] | None = None) -> int:
             out_of_bounds_policy=args.policy,
         )
         processor = GCodeProcessor(config)
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        with (
-            args.input.open("r", encoding="utf-8", errors="replace") as fin,
-            args.output.open("w", encoding="utf-8") as fout,
-        ):
-            stats = processor.process_stream(fin, fout)
+        stats = rewrite_gcode_atomic(processor, args.input, args.output)
 
         if args.verify_idempotent:
             out_head = args.output.read_bytes()[:4096]
-            if b"; SKEWSHIFT_APPLIED" not in out_head:
+            if not has_applied_marker(out_head):
                 raise GCodeProcessingError(
                     "Idempotency check failed: output missing ; SKEWSHIFT_APPLIED header"
                 )

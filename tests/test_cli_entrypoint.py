@@ -138,3 +138,69 @@ def test_cli_rejects_profile_name_with_newline_injection(tmp_path: Path) -> None
     assert proc.returncode == 1
     assert "control characters" in proc.stderr
     assert not out_gcode.exists()
+
+
+def test_cli_in_place_atomic_rewrite_and_error_cleanup(tmp_path: Path) -> None:
+    import stat
+
+    # Same-file --input == --output succeeds atomically and preserves POSIX mode bits.
+    in_place = tmp_path / "inplace.gcode"
+    in_place.write_text(MARLIN_FIXTURE.read_text(encoding="utf-8"), encoding="utf-8")
+    if sys.platform != "win32":
+        in_place.chmod(0o644)
+
+    rc = main(
+        [
+            "--input",
+            str(in_place),
+            "--output",
+            str(in_place),
+            "--s-xy",
+            "0.002",
+            "--verify-idempotent",
+        ]
+    )
+    assert rc == 0
+    lines = in_place.read_text(encoding="utf-8").splitlines()
+    assert lines[0].startswith('; SKEWSHIFT_APPLIED profile="cli"')
+    if sys.platform != "win32":
+        assert stat.S_IMODE(in_place.stat().st_mode) == 0o644
+
+    # Mid-stream error leaves no partial output file or temp artifacts.
+    oob_in = tmp_path / "oob.gcode"
+    oob_in.write_text("; LAYER_CHANGE\nG1 X255.9 Y255.0 Z0.2\n", encoding="utf-8")
+    oob_out = tmp_path / "oob_out.gcode"
+    rc_oob = main(
+        [
+            "--input",
+            str(oob_in),
+            "--output",
+            str(oob_out),
+            "--s-xy",
+            "-0.02",
+            "--policy",
+            "error",
+        ]
+    )
+    assert rc_oob == 1
+    assert not oob_out.exists()
+    assert list(tmp_path.glob(".*.skew.tmp")) == []
+
+
+def test_cli_applied_marker_is_line_anchored_and_handles_bom(tmp_path: Path) -> None:
+    # Mid-comment mention must not abort CLI.
+    commented = tmp_path / "commented.gcode"
+    commented.write_text(
+        "; note: checks for ; SKEWSHIFT_APPLIED\n; LAYER_CHANGE\nG1 X100 Y100 Z0.2\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "commented_out.gcode"
+    assert main(["--input", str(commented), "--output", str(out), "--s-xy", "0.002"]) == 0
+    assert out.read_text(encoding="utf-8").startswith("; SKEWSHIFT_APPLIED ")
+
+    # BOM-prefixed line-1 marker must abort CLI as already applied.
+    bom_applied = tmp_path / "bom_applied.gcode"
+    bom_applied.write_bytes(b'\xef\xbb\xbf; SKEWSHIFT_APPLIED profile="cli"\n')
+    bom_out = tmp_path / "bom_out.gcode"
+    assert main(["--input", str(bom_applied), "--output", str(bom_out), "--s-xy", "0.002"]) == 1
+    assert not bom_out.exists()

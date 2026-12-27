@@ -91,10 +91,14 @@ class SkewShiftPage(_PagesCapabilityBase):
 
     def _existing_stl_paths(self, storage_dir: Path) -> dict[str, str] | None:
         stl_dir = storage_dir / CALIBRATION_STL_DIRNAME
-        paths = {plane: stl_dir / fname for plane, fname in CALIBRATION_STL_FILES.items()}
-        if all(path.is_file() for path in paths.values()):
-            return {plane: str(path) for plane, path in paths.items()}
-        return None
+        assets_pkg = resources.files("skewshift").joinpath("assets")
+        out_paths: dict[str, str] = {}
+        for plane, fname in CALIBRATION_STL_FILES.items():
+            path = stl_dir / fname
+            if not path.is_file() or path.read_bytes() != assets_pkg.joinpath(fname).read_bytes():
+                return None
+            out_paths[plane] = str(path)
+        return out_paths
 
     def export_calibration_stls(self) -> dict[str, str]:
         """Materialize bundled 100 mm calibration STL assets into plugin storage."""
@@ -105,7 +109,8 @@ class SkewShiftPage(_PagesCapabilityBase):
         for plane, fname in CALIBRATION_STL_FILES.items():
             payload = assets_pkg.joinpath(fname).read_bytes()
             dest = stl_dir / fname
-            _write_bytes_atomic(dest, payload)
+            if not (dest.is_file() and dest.read_bytes() == payload):
+                _write_bytes_atomic(dest, payload)
             out_paths[plane] = str(dest)
         return out_paths
 

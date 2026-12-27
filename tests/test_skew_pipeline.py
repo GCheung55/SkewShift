@@ -599,3 +599,80 @@ def test_pipeline_cleans_up_exclusive_temp_files_on_error_and_creation_failure(
         assert "disk full" in res_create_err.message
         assert list(work_dir.glob(".*.skew.tmp")) == []
         assert gcode_path.read_text(encoding="utf-8") == gcode_src
+
+
+def test_pipeline_preserves_mode_handles_bom_and_anchors_marker(tmp_path: Path) -> None:
+    import stat
+    import sys
+
+    _seed_profile(tmp_path, "Workshop-X1C", s_xy=0.002)
+
+    with install_orca_stub(tmp_path) as stub:
+        cap = stub.get_capability(PIPELINE_NAME)
+        cap.save_config(json.dumps({"profile": "Workshop-X1C"}))
+
+        # Preserve POSIX 0644 mode & do not falsely skip mid-comment marker mention.
+        gcode_path = tmp_path / "mode_test.gcode"
+        gcode_path.write_text(
+            "; header note about ; SKEWSHIFT_APPLIED\n"
+            "; EXECUTABLE_BLOCK_START\n; LAYER_CHANGE\n"
+            "G1 X100 Y100 Z0.2 E1.0\n; EXECUTABLE_BLOCK_END\n",
+            encoding="utf-8",
+        )
+        if sys.platform != "win32":
+            gcode_path.chmod(0o644)
+
+        res = cap.execute(
+            SlicingPipelineContext(
+                gcode_path=gcode_path,
+                config_values={"printable_area": STANDARD_AREA},
+            )
+        )
+        assert res.status == PluginResult.Success
+        if sys.platform != "win32":
+            assert stat.S_IMODE(gcode_path.stat().st_mode) == 0o644
+
+        # BOM-prefixed SET_SKEW on line 1 triggers RecoverableError.
+        bom_fw = tmp_path / "bom_fw.gcode"
+        bom_fw.write_bytes(
+            b"\xef\xbb\xbfSET_SKEW XY=141.5,141.3,100\n; LAYER_CHANGE\nG1 X100 Y100 Z0.2\n"
+        )
+        res_fw = cap.execute(
+            SlicingPipelineContext(
+                gcode_path=bom_fw,
+                config_values={"printable_area": STANDARD_AREA},
+            )
+        )
+        assert res_fw.status == PluginResult.RecoverableError
+        assert "SET_SKEW" in res_fw.message
+
+        # BOM-prefixed line-1 applied marker is skipped cleanly.
+        bom_done = tmp_path / "bom_done.gcode"
+        bom_done.write_bytes(b'\xef\xbb\xbf; SKEWSHIFT_APPLIED profile="x"\n')
+        res_done = cap.execute(
+            SlicingPipelineContext(
+                gcode_path=bom_done,
+                config_values={"printable_area": STANDARD_AREA},
+            )
+        )
+        assert res_done.status == PluginResult.Skipped
+
+
+def test_parse_printable_area_rejects_bool_object_attributes() -> None:
+    from types import SimpleNamespace
+
+    pts = [
+        SimpleNamespace(x=0, y=0),
+        SimpleNamespace(x=256, y=0),
+        SimpleNamespace(x=256, y=256),
+        SimpleNamespace(x=0, y=256),
+    ]
+    assert parse_printable_area(pts) == BedBounds(0.0, 256.0, 0.0, 256.0)
+
+    bad_pts = [
+        SimpleNamespace(x=True, y=0),
+        SimpleNamespace(x=256, y=0),
+        SimpleNamespace(x=256, y=256),
+    ]
+    with pytest.raises(ValueError, match="Boolean"):
+        parse_printable_area(bad_pts)
