@@ -15,6 +15,7 @@ from skewshift.gcode_processor import (
     GCodeProcessor,
     ProcessingCancelledError,
     ProcessorConfig,
+    has_applied_marker,
 )
 from skewshift.math_skew import SkewFactors, compensate_point
 
@@ -637,3 +638,18 @@ def test_g2_g3_p_k_mid_body_g92_and_extra_linear_tokens() -> None:
     assert "G92 X10 Y20 Z0.5" in out_g92.splitlines()
     # Pivot (128,128): (10,20)+(5,5)->(15,25); x_comp=15-(25-128)*0.01=16.03 -> dx=6.0300
     assert "G1 X6.0300 Y5.0000" in out_g92.splitlines()
+
+
+def test_utf8_bom_stripped_and_applied_marker_anchored() -> None:
+    with pytest.raises(GCodeProcessingError, match="G20"):
+        _run("\ufeffG20\n; LAYER_CHANGE\nG1 X100 Y100 Z0.2\n")
+
+    with pytest.raises(GCodeProcessingError, match="SET_SKEW"):
+        _run("\ufeffSET_SKEW XY=141.5,141.3,100\n; LAYER_CHANGE\nG1 X100 Y100 Z0.2\n")
+
+    out_txt, stats = _run("\ufeff; LAYER_CHANGE\nG1 X100 Y100 Z0.2\n", s_xy=0.01)
+    assert stats.lines_skewed == 1
+    assert "\ufeff" not in out_txt
+
+    assert has_applied_marker(b"; note: checks for ; SKEWSHIFT_APPLIED\n") is False
+    assert has_applied_marker(b'\xef\xbb\xbf; SKEWSHIFT_APPLIED profile="x"\n') is True

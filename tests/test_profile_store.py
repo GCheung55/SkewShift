@@ -239,3 +239,40 @@ def test_profile_name_preserves_printable_unicode_and_punctuation(tmp_path: Path
     store.upsert_profile(f"  {name}  ", _diag_profile())
     assert store.list_profile_names() == [name]
     assert store.get_profile(name) is not None
+
+
+def test_save_global_settings_merges_partial_updates_and_rejects_non_dict(tmp_path: Path) -> None:
+    store = ProfileStore(tmp_path)
+    store.save_global_settings(
+        {
+            "arc_tolerance_mm": 0.02,
+            "arc_min_segment_mm": 0.1,
+            "out_of_bounds_policy": "log",
+            "allow_firmware_skew_coexistence": False,
+        }
+    )
+    updated = store.save_global_settings({"allow_firmware_skew_coexistence": True})
+    assert updated["global_settings"] == {
+        "arc_tolerance_mm": 0.02,
+        "arc_min_segment_mm": 0.1,
+        "out_of_bounds_policy": "log",
+        "allow_firmware_skew_coexistence": True,
+    }
+
+    with pytest.raises(ProfileStoreError, match="JSON object"):
+        store.save_global_settings("invalid")  # type: ignore[arg-type]
+
+
+def test_load_accepts_utf8_bom_profiles_json(tmp_path: Path) -> None:
+    payload = json.dumps(
+        {
+            "schema_version": SCHEMA_VERSION,
+            "global_settings": DEFAULT_GLOBAL_SETTINGS,
+            "profiles": {},
+        }
+    )
+    (tmp_path / PROFILES_FILENAME).write_bytes(b"\xef\xbb\xbf" + payload.encode("utf-8"))
+    store = ProfileStore(tmp_path)
+    loaded = store.load()
+    assert loaded["schema_version"] == SCHEMA_VERSION
+    assert loaded["profiles"] == {}

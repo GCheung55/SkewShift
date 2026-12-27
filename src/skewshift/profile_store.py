@@ -278,7 +278,7 @@ class ProfileStore:
         if not self.path.exists():
             return default_store_data()
         try:
-            text = self.path.read_text(encoding="utf-8")
+            text = self.path.read_text(encoding="utf-8-sig")
         except OSError as exc:
             raise ProfileStoreError(f"Failed to read {self.path}: {exc}") from exc
 
@@ -373,7 +373,10 @@ class ProfileStore:
 
     def save_global_settings(self, settings: dict[str, Any]) -> dict[str, Any]:
         """Validate and persist updated `global_settings` atomically."""
+        if not isinstance(settings, dict):
+            raise ProfileStoreError("global_settings must be a JSON object")
         data = self.load()
-        data["global_settings"] = validate_global_settings(settings)
+        merged = {**data["global_settings"], **settings}
+        data["global_settings"] = validate_global_settings(merged)
         self._write_atomic(data)
         return data

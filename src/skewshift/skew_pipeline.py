@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import math
-import os
 import sys
 import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TextIO, cast
+from typing import TYPE_CHECKING, Any
 
 from skewshift.gcode_processor import (
     BedBounds,
@@ -17,6 +15,8 @@ from skewshift.gcode_processor import (
     GCodeProcessor,
     ProcessingCancelledError,
     ProcessorConfig,
+    has_applied_marker,
+    rewrite_gcode_atomic,
 )
 from skewshift.math_skew import SkewFactors, validate_skew_factors
 from skewshift.profile_store import ProfileStore, ProfileStoreError, validate_profile_name
@@ -32,7 +32,6 @@ except ModuleNotFoundError:  # pragma: no cover - outside OrcaSlicer runtime
 PIPELINE_NAME: str = "SkewShift Post-Processor"
 PREFLIGHT_HEAD_BYTES: int = 4096
 BGCODE_MAGIC: bytes = b"GCDE"
-APPLIED_MARKER: bytes = b"; SKEWSHIFT_APPLIED"
 
 if TYPE_CHECKING:
 
@@ -77,6 +76,8 @@ def _parse_point_item(item: Any) -> tuple[float, float]:
         x_val = float(item[0])
         y_val = float(item[1])
     elif hasattr(item, "x") and hasattr(item, "y"):
+        if isinstance(item.x, bool) or isinstance(item.y, bool):
+            raise ValueError(f"Boolean value is not a valid coordinate: {item!r}")
         x_val = float(item.x)
         y_val = float(item.y)
     else:
@@ -357,13 +358,6 @@ def render_config_ui_html(
 """
 
 
-def _unlink_silent(path: Path | None) -> None:
-    if path is None:
-        return
-    with contextlib.suppress(OSError):
-        path.unlink(missing_ok=True)
-
-
 class SkewShiftPipeline(_SlicingPipelineBase):
     """Slicing-pipeline capability that compensates G-code skew on export."""
 
@@ -463,7 +457,7 @@ class SkewShiftPipeline(_SlicingPipelineBase):
                 "Binary G-code (.bgcode) is enabled; disable binary G-code in printer settings "
                 "to use SkewShift compensation."
             )
-        if APPLIED_MARKER in head:
+        if has_applied_marker(head):
             return orca.ExecutionResult.skipped("Already skew-compensated")
 
         try:
@@ -490,36 +484,18 @@ class SkewShiftPipeline(_SlicingPipelineBase):
             return self._recoverable_error(str(exc))
         processor = GCodeProcessor(processor_cfg)
 
-        tmp_path: Path | None = None
         try:
-            with (
-                gcode_path.open("r", encoding="utf-8", errors="replace") as fin,
-                tempfile.NamedTemporaryFile(
-                    mode="w",
-                    encoding="utf-8",
-                    newline="",
-                    dir=gcode_path.parent,
-                    prefix=f".{gcode_path.name}.",
-                    suffix=".skew.tmp",
-                    delete=False,
-                ) as fout,
-            ):
-                tmp_path = Path(fout.name)
-                stats = processor.process_stream(
-                    fin,
-                    cast(TextIO, fout),
-                    cancel_check=cancel_check if callable(cancel_check) else None,
-                )
-                fout.flush()
-                os.fsync(fout.fileno())
-            os.replace(tmp_path, gcode_path)
-            tmp_path = None
+            stats = rewrite_gcode_atomic(
+                processor,
+                gcode_path,
+                gcode_path,
+                cancel_check=cancel_check if callable(cancel_check) else None,
+                temp_file_factory=tempfile.NamedTemporaryFile,
+            )
         except ProcessingCancelledError:
             return orca.ExecutionResult.skipped("Cancelled")
         except (GCodeProcessingError, ValueError, OverflowError, OSError) as exc:
             return self._recoverable_error(str(exc))
-        finally:
-            _unlink_silent(tmp_path)
 
         notes: list[str] = []
         if stats.out_of_bounds:
