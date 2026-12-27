@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 MAX_SKEW_DEG: float = 5.0
 MAX_SKEW_TANGENT: float = math.tan(math.radians(MAX_SKEW_DEG))
+_TANGENT_EPS: float = 1e-12
 
 
 @dataclass(frozen=True)
@@ -23,7 +24,7 @@ class SkewFactors:
 
 
 def _require_positive_finite(value: float, name: str) -> float:
-    if not math.isfinite(value) or value <= 0.0:
+    if isinstance(value, bool) or not math.isfinite(value) or value <= 0.0:
         raise ValueError(f"{name} must be a finite positive number, got {value!r}")
     return float(value)
 
@@ -61,7 +62,7 @@ def compute_skew_from_diagonals(
         raise ValueError(f"Impossible calibration geometry: |cos(alpha)|={abs(cos_alpha):.6f} >= 1")
 
     skew = cos_alpha / math.sqrt(1.0 - cos_alpha * cos_alpha)
-    if abs(skew) > MAX_SKEW_TANGENT:
+    if abs(skew) > MAX_SKEW_TANGENT + _TANGENT_EPS:
         angle_deg = math.degrees(math.atan(abs(skew)))
         raise ValueError(
             f"Computed skew angle {angle_deg:.3f} deg exceeds maximum allowed "
@@ -72,7 +73,7 @@ def compute_skew_from_diagonals(
 
 def compute_skew_from_angle(angle_deg: float) -> float:
     """Convert a direct skew angle in degrees to tangent factor s = tan(theta)."""
-    if not math.isfinite(angle_deg):
+    if isinstance(angle_deg, bool) or not math.isfinite(angle_deg):
         raise ValueError(f"angle_deg must be finite, got {angle_deg!r}")
     if abs(angle_deg) > MAX_SKEW_DEG:
         raise ValueError(
@@ -83,7 +84,7 @@ def compute_skew_from_angle(angle_deg: float) -> float:
 
 def validate_skew_factors(factors: SkewFactors, max_deg: float = MAX_SKEW_DEG) -> None:
     """Validate that all skew factors are finite and within +-max_deg."""
-    if not math.isfinite(max_deg) or max_deg <= 0.0 or max_deg >= 90.0:
+    if isinstance(max_deg, bool) or not math.isfinite(max_deg) or max_deg <= 0.0 or max_deg >= 90.0:
         raise ValueError(f"max_deg must be in (0, 90), got {max_deg!r}")
     limit = math.tan(math.radians(max_deg))
     for name, val in (
@@ -91,9 +92,9 @@ def validate_skew_factors(factors: SkewFactors, max_deg: float = MAX_SKEW_DEG) -
         ("s_xz", factors.s_xz),
         ("s_yz", factors.s_yz),
     ):
-        if not math.isfinite(val):
+        if isinstance(val, bool) or not math.isfinite(val):
             raise ValueError(f"{name} must be finite, got {val!r}")
-        if abs(val) > limit + 1e-12:
+        if abs(val) > limit + _TANGENT_EPS:
             deg = math.degrees(math.atan(abs(val)))
             raise ValueError(
                 f"{name}={val:.6f} ({deg:.3f} deg) exceeds maximum allowed {max_deg:.1f} deg"

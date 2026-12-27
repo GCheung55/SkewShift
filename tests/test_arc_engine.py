@@ -411,3 +411,80 @@ def test_iter_linearized_arc_validates_eagerly_and_matches_linearize_arc() -> No
     it = iter_linearized_arc(*args)
     assert list(it) == linearize_arc(*args)
     assert MAX_ARC_SEGMENTS == 10_000
+
+
+def test_ij_endpoint_radius_mismatch_rejected() -> None:
+    # Large radial mismatch: R_start=10 vs R_end=50
+    with pytest.raises(ValueError, match="Inconsistent I/J arc radii"):
+        linearize_arc(
+            start_xyz=(10.0, 0.0, 0.2),
+            end_xyz=(0.0, 50.0, 0.2),
+            center_ij=(-10.0, 0.0),
+            radius_r=None,
+            clockwise=False,
+            e_delta=1.0,
+            tolerance_mm=0.01,
+            min_segment_mm=0.05,
+        )
+
+    # Same-ray radial mismatch: diff=0.01 > 0.005 must fail instead of wrapping to 2*pi
+    with pytest.raises(ValueError, match="Inconsistent I/J arc radii"):
+        linearize_arc(
+            start_xyz=(10.0, 0.0, 0.2),
+            end_xyz=(10.01, 0.0, 0.2),
+            center_ij=(-10.0, 0.0),
+            radius_r=None,
+            clockwise=False,
+            e_delta=1.0,
+            tolerance_mm=0.01,
+            min_segment_mm=0.05,
+        )
+
+    # Small rounding drift within 0.005 mm on same ray passes cleanly as a single chord
+    verts = linearize_arc(
+        start_xyz=(10.0, 0.0, 0.2),
+        end_xyz=(10.002, 0.0, 0.2),
+        center_ij=(-10.0, 0.0),
+        radius_r=None,
+        clockwise=False,
+        e_delta=0.0,
+        tolerance_mm=0.01,
+        min_segment_mm=1e-4,
+    )
+    assert verts == [(10.002, 0.0, 0.2, 0.0)]
+
+    # Overflowing end-point radius raises ValueError cleanly
+    with pytest.raises(ValueError, match="Arc end radius overflowed"):
+        linearize_arc(
+            start_xyz=(0.0, 0.0, 0.2),
+            end_xyz=(1.5e308, 1.5e308, 0.2),
+            center_ij=(1.0, 0.0),
+            radius_r=None,
+            clockwise=False,
+            e_delta=0.0,
+            tolerance_mm=0.01,
+            min_segment_mm=0.05,
+        )
+
+
+def test_micro_arc_returns_single_segment_even_with_tiny_min_segment() -> None:
+    verts = linearize_arc(
+        start_xyz=(10.0, 10.0, 0.2),
+        end_xyz=(10.0, 10.0, 0.2),
+        center_ij=(5e-6, 0.0),
+        radius_r=None,
+        clockwise=False,
+        e_delta=0.0,
+        tolerance_mm=1e-7,
+        min_segment_mm=1e-6,
+    )
+    assert verts == [(10.0, 10.0, 0.2, 0.0)]
+
+
+def test_r_format_clamped_semicircle_sweep_is_exact_pi() -> None:
+    from skewshift.arc_engine import _resolve_center_r
+
+    _, _, _, _, dphi_ccw = _resolve_center_r(0.1, 0.3, 10.1, 7.3, 6.1032, False)
+    _, _, _, _, dphi_cw = _resolve_center_r(0.1, 0.3, 10.1, 7.3, 6.1032, True)
+    assert dphi_ccw == math.pi
+    assert dphi_cw == -math.pi

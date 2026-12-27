@@ -133,3 +133,16 @@ def test_seeded_property_3d_round_trip_invariant() -> None:
         assert abs(phys[0] - target[0]) <= 1e-9
         assert abs(phys[1] - target[1]) <= 1e-9
         assert abs(phys[2] - target[2]) <= 1e-9
+
+
+def test_bool_inputs_rejected_and_tangent_boundary_consistent() -> None:
+    with pytest.raises(ValueError):
+        compute_skew_from_diagonals(True, True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        compute_skew_from_diagonals(141.4, 141.4, True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        compute_skew_from_angle(True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        validate_skew_factors(SkewFactors(s_xy=False))  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        validate_skew_factors(SkewFactors(), max_deg=True)  # type: ignore[arg-type]
