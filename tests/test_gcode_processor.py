@@ -498,7 +498,7 @@ def test_fixed_point_z_and_f_formatting_avoids_scientific_notation_and_truncatio
         "G91\n"
         "G1 X1 Y0 Z0.00005\n"
         "G90\n"
-        "G2 X115 Y100 I5 J0 F1000000\n"
+        "G2 X116 Y100 I5 J0 F1000000\n"
     )
     out_txt, stats = _run(gcode, s_xy=0.01, s_xz=0.0, s_yz=0.0)
     assert stats.arcs_linearized == 1
