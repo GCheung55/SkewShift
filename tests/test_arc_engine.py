@@ -453,6 +453,19 @@ def test_ij_endpoint_radius_mismatch_rejected() -> None:
     )
     assert verts == [(10.002, 0.0, 0.2, 0.0)]
 
+    # Overflowing end-point radius raises ValueError cleanly
+    with pytest.raises(ValueError, match="Arc end radius overflowed"):
+        linearize_arc(
+            start_xyz=(0.0, 0.0, 0.2),
+            end_xyz=(1.5e308, 1.5e308, 0.2),
+            center_ij=(1.0, 0.0),
+            radius_r=None,
+            clockwise=False,
+            e_delta=0.0,
+            tolerance_mm=0.01,
+            min_segment_mm=0.05,
+        )
+
 
 def test_micro_arc_returns_single_segment_even_with_tiny_min_segment() -> None:
     verts = linearize_arc(
