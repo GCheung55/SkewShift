@@ -8,6 +8,7 @@ import math
 import os
 import re
 import tempfile
+from collections.abc import Mapping
 from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
@@ -37,6 +38,17 @@ DEFAULT_GLOBAL_SETTINGS: dict[str, Any] = {
 
 class ProfileStoreError(Exception):
     """Raised when profile storage cannot be loaded, validated, or persisted."""
+
+
+def find_profile_key_casefold(profiles: Mapping[str, Any], name: str) -> str | None:
+    """Return the exact key in `profiles` if present, else the first `.casefold()` match."""
+    if name in profiles:
+        return name
+    folded = name.casefold()
+    for key in profiles:
+        if key.casefold() == folded:
+            return key
+    return None
 
 
 def _utc_timestamp() -> str:
@@ -376,14 +388,26 @@ class ProfileStore:
         data = self.load()
         profiles = data["profiles"]
 
-        if clean_prev is not None and clean_prev != clean_name:
+        if clean_prev is not None:
             if clean_prev not in profiles:
                 raise ProfileStoreError(f"Cannot rename missing profile {clean_prev!r}")
-            if clean_name in profiles:
-                raise ProfileStoreError(f"Profile {clean_name!r} already exists")
-            del profiles[clean_prev]
-        elif clean_prev is None and not allow_overwrite and clean_name in profiles:
-            raise ProfileStoreError(f"Profile {clean_name!r} already exists")
+            prev_folded = clean_name.casefold()
+            for existing_key in profiles:
+                if existing_key != clean_prev and existing_key.casefold() == prev_folded:
+                    raise ProfileStoreError(
+                        f"Profile {clean_name!r} already exists (conflicts with {existing_key!r})"
+                    )
+            if clean_prev != clean_name:
+                del profiles[clean_prev]
+        else:
+            existing_key = find_profile_key_casefold(profiles, clean_name)
+            if existing_key is not None:
+                if not allow_overwrite:
+                    raise ProfileStoreError(
+                        f"Profile {clean_name!r} already exists (conflicts with {existing_key!r})"
+                    )
+                if existing_key != clean_name:
+                    del profiles[existing_key]
 
         profiles[clean_name] = validate_and_normalize_profile(profile)
         self._write_atomic(data)
