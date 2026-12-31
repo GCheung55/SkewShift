@@ -394,3 +394,27 @@ def test_case_insensitive_uniqueness_matrix_and_casefold_lookup(tmp_path: Path) 
 
     with pytest.raises(ProfileStoreError, match="already exists"):
         store.upsert_profile("VORON-2.4", _diag_profile(), previous_name="X1C-Demo")
+
+    # Missing previous_name raises ProfileStoreError.
+    with pytest.raises(ProfileStoreError, match="Cannot rename missing profile"):
+        store.upsert_profile("NewName", _diag_profile(), previous_name="DoesNotExist")
+
+    # In-place update (previous_name == name) succeeds without deleting or self-colliding.
+    store.upsert_profile(
+        "Voron-2.4",
+        _diag_profile(ac=141.62, bd=141.22, ad=100.0),
+        previous_name="Voron-2.4",
+    )
+    updated_voron = store.get_profile("Voron-2.4")
+    assert updated_voron is not None
+    assert updated_voron["measurements"]["xy"] == {"ac": 141.62, "bd": 141.22, "ad": 100.0}
+
+    # Exact-case overwrite (previous_name=None, allow_overwrite=True) updates in place.
+    store.upsert_profile(
+        "Voron-2.4",
+        _diag_profile(ac=141.48, bd=141.36, ad=None),
+        allow_overwrite=True,
+    )
+    overwritten_voron = store.get_profile("Voron-2.4")
+    assert overwritten_voron is not None
+    assert overwritten_voron["measurements"]["xy"] == {"ac": 141.48, "bd": 141.36, "ad": None}
