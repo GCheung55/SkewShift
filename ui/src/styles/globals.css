@@ -23,6 +23,9 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-text: var(--destructive-text);
+  --color-warning-accent: var(--warning-accent);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -70,6 +73,9 @@ html[data-orca-theme="light"] {
   --accent: oklch(0.97 0.001 106.424);
   --accent-foreground: oklch(0.216 0.006 56.043);
   --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --destructive-text: #b91c1c;
+  --warning-accent: #973c00;
   --border: var(--orca-border, oklch(0.923 0.003 48.717));
   --input: #79716b;
   --ring: #00786f;
@@ -122,6 +128,9 @@ html[data-orca-theme="dark"] {
   --accent: oklch(0.268 0.007 34.298);
   --accent-foreground: oklch(0.985 0.001 106.423);
   --destructive: oklch(0.704 0.191 22.216);
+  --destructive-foreground: oklch(0.147 0.004 49.25);
+  --destructive-text: oklch(0.704 0.191 22.216);
+  --warning-accent: #ffd230;
   --border: var(--orca-border, oklch(1 0 0 / 12%));
   --input: #79716b;
   --ring: #00bba7;
@@ -163,6 +172,9 @@ html[data-orca-theme="dark"] {
     --accent: oklch(0.268 0.007 34.298);
     --accent-foreground: oklch(0.985 0.001 106.423);
     --destructive: oklch(0.704 0.191 22.216);
+    --destructive-foreground: oklch(0.147 0.004 49.25);
+    --destructive-text: oklch(0.704 0.191 22.216);
+    --warning-accent: #ffd230;
     --border: var(--orca-border, oklch(1 0 0 / 12%));
     --input: #79716b;
     --ring: #00bba7;
