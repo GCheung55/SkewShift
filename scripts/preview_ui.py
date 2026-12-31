@@ -123,20 +123,87 @@ def _build_mock_bridge_script(
     view: str,
     store_data: dict[str, Any],
     selected: str,
+    scope: str = "global",
+    read_only: bool = False,
+    has_preset_override: bool = False,
+    theme: str | None = None,
 ) -> str:
     store_json = _safe_json_for_script(store_data)
     selected_json = _safe_json_for_script(selected)
 
     if view == "config":
+        context_json = _safe_json_for_script(
+            {
+                "scope": scope,
+                "readOnly": bool(read_only),
+                "hasPresetOverride": bool(has_preset_override),
+            }
+        )
+        theme_json = _safe_json_for_script(theme if theme in ("light", "dark") else None)
         return f"""<script>
 (() => {{
   let configState = {{ profile: {selected_json} }};
+  const contextState = {context_json};
+  const configuredTheme = {theme_json};
+  const configListeners = [];
+  const themeListeners = [];
+
+  function currentTheme() {{
+    if (configuredTheme === "light" || configuredTheme === "dark") {{
+      return configuredTheme;
+    }}
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
+  }}
+
+  let notifyTimer = null;
+
+  function notifyConfig() {{
+    if (notifyTimer !== null) {{
+      clearTimeout(notifyTimer);
+    }}
+    notifyTimer = setTimeout(() => {{
+      notifyTimer = null;
+      const payload = JSON.stringify(configState);
+      for (const cb of configListeners) {{
+        cb(payload);
+      }}
+    }}, 0);
+  }}
+
   window.orca = {{
     getConfig: () => JSON.stringify(configState),
+    getContext: () => ({{ ...contextState }}),
+    onConfig: (cb) => {{
+      if (typeof cb === "function") {{
+        configListeners.push(cb);
+        cb(JSON.stringify(configState));
+      }}
+    }},
+    onTheme: (cb) => {{
+      if (typeof cb === "function") {{
+        themeListeners.push(cb);
+        cb(currentTheme());
+      }}
+    }},
     saveConfig: (cfg) => {{
       configState = typeof cfg === "string" ? JSON.parse(cfg) : cfg;
       window.__previewSavedConfig = configState;
-      return true;
+      if (contextState.scope === "preset") {{
+        contextState.hasPresetOverride = true;
+      }}
+      notifyConfig();
+      return undefined;
+    }},
+    restoreDefaults: () => {{
+      configState = {{ profile: "" }};
+      if (contextState.scope === "preset") {{
+        contextState.hasPresetOverride = false;
+      }}
+      window.__previewRestoredDefaults = true;
+      notifyConfig();
+      return undefined;
     }},
   }};
 }})();
@@ -268,37 +335,61 @@ def build_preview_html(
     theme: str | None = None,
     store_data: dict[str, Any] | None = None,
     selected: str = "",
+    scope: str = "global",
+    read_only: bool = False,
+    has_preset_override: bool = False,
 ) -> str:
     """Render SkewShift's config dialog or calibration tab with an offline mock bridge."""
+    if scope not in ("global", "preset"):
+        raise ValueError(f"Unsupported --scope value: {scope!r}")
+
     active_store = store_data if store_data is not None else default_demo_store()
     profiles = active_store.get("profiles", {})
     profile_names = sorted(str(name) for name in profiles)
 
     if view == "config":
-        html = render_config_ui_html(profile_names)
+        global_settings = active_store.get("global_settings", {})
+        allow_coexist = bool(global_settings.get("allow_firmware_skew_coexistence", False))
+        profiles_map = {
+            name: {
+                "factors": profiles.get(name, {}).get(
+                    "factors",
+                    {"s_xy": 0.0, "s_xz": 0.0, "s_yz": 0.0},
+                ),
+                "updated_at": profiles.get(name, {}).get("updated_at", ""),
+            }
+            for name in profile_names
+        }
+        html = render_config_ui_html(
+            profile_names,
+            profiles_map=profiles_map,
+            allow_firmware_skew_coexistence=allow_coexist,
+        )
     elif view == "page":
         html = resources.files("skewshift").joinpath("ui", "page.html").read_text(encoding="utf-8")
     else:
         raise ValueError(f"Unsupported --view value: {view!r}")
+
+    head_close = "</head>"
+    if head_close not in html:
+        raise RuntimeError("UI template missing </head> closing tag")
 
     if theme in ("light", "dark"):
         target_tag = '<html lang="en">'
         if target_tag not in html:
             raise RuntimeError('UI template missing expected <html lang="en"> root tag')
         html = html.replace(target_tag, f'<html lang="en" data-orca-theme="{theme}">', 1)
-        style_close = "</style>"
-        if style_close not in html:
-            raise RuntimeError("UI template missing </style> tag")
-        html = html.replace(style_close, _THEME_CSS[theme] + style_close, 1)
-
-    head_close = "</head>"
-    if head_close not in html:
-        raise RuntimeError("UI template missing </head> closing tag")
+        theme_style = f'<style id="preview-theme-override">{_THEME_CSS[theme]}</style>\n'
+        html = html.replace(head_close, theme_style + head_close, 1)
 
     bridge_script = _build_mock_bridge_script(
         view=view,
         store_data=active_store,
         selected=selected,
+        scope=scope,
+        read_only=read_only,
+        has_preset_override=has_preset_override,
+        theme=theme,
     )
     return html.replace(head_close, bridge_script + head_close, 1)
 
@@ -331,6 +422,22 @@ def build_parser() -> argparse.ArgumentParser:
         "--selected",
         default="",
         help="Optional initially selected profile name for the config dialog preview.",
+    )
+    parser.add_argument(
+        "--scope",
+        choices=("global", "preset"),
+        default="global",
+        help="Config dialog scope preview: global or preset (default: global).",
+    )
+    parser.add_argument(
+        "--read-only",
+        action="store_true",
+        help="Simulate a read-only preset context in the config dialog preview.",
+    )
+    parser.add_argument(
+        "--has-preset-override",
+        action="store_true",
+        help="Simulate an existing preset override in the config dialog preview.",
     )
     parser.add_argument(
         "--out",
@@ -369,6 +476,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             theme=args.theme,
             store_data=store_data,
             selected=args.selected,
+            scope=args.scope,
+            read_only=args.read_only,
+            has_preset_override=args.has_preset_override,
         )
 
         if args.out_path is not None:

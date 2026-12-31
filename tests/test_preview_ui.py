@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -96,6 +97,226 @@ def test_preview_mock_bridge_script_computes_factors() -> None:
     assert "computeMockFactors" in html
     assert "Math.tan" in html
     assert "cosAlpha" in html
+
+
+def test_build_preview_html_forwards_profiles_map_and_coexistence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    def fake_render(
+        profile_names: list[str],
+        *,
+        profiles_map: dict[str, dict[str, Any]] | None = None,
+        allow_firmware_skew_coexistence: bool = False,
+    ) -> str:
+        captured["profile_names"] = profile_names
+        captured["profiles_map"] = profiles_map
+        captured["allow_firmware_skew_coexistence"] = allow_firmware_skew_coexistence
+        return '<html lang="en"><head><style>.orig{}</style></head><body></body></html>'
+
+    monkeypatch.setattr(preview_ui, "render_config_ui_html", fake_render)
+
+    store = preview_ui.default_demo_store()
+    store["global_settings"]["allow_firmware_skew_coexistence"] = True
+    store["profiles"]["Minimal"] = {}
+
+    html = preview_ui.build_preview_html(
+        view="config",
+        theme="dark",
+        store_data=store,
+        selected="X1C-Demo",
+    )
+
+    assert captured["profile_names"] == ["Minimal", "Voron-2.4", "X1C-Demo"]
+    assert captured["allow_firmware_skew_coexistence"] is True
+    assert captured["profiles_map"] == {
+        "Minimal": {
+            "factors": {"s_xy": 0.0, "s_xz": 0.0, "s_yz": 0.0},
+            "updated_at": "",
+        },
+        "Voron-2.4": {
+            "factors": {"s_xy": 0.002094, "s_xz": -0.000873, "s_yz": 0.0},
+            "updated_at": "2026-12-16T00:00:00Z",
+        },
+        "X1C-Demo": {
+            "factors": {"s_xy": 0.001414, "s_xz": 0.0, "s_yz": 0.0},
+            "updated_at": "2026-12-16T00:00:00Z",
+        },
+    }
+    assert "<style>.orig{}</style>" in html
+    assert '<style id="preview-theme-override">' in html
+    assert html.index('<style id="preview-theme-override">') < html.index("</head>")
+
+    store["global_settings"]["allow_firmware_skew_coexistence"] = False
+    html_no_theme = preview_ui.build_preview_html(
+        view="config",
+        theme=None,
+        store_data=store,
+    )
+    assert captured["allow_firmware_skew_coexistence"] is False
+    assert "preview-theme-override" not in html_no_theme
+    assert "data-orca-theme=" not in html_no_theme
+    assert "const configuredTheme = null;" in html_no_theme
+
+
+def test_build_preview_html_theme_override_and_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValueError, match="Unsupported --scope"):
+        preview_ui.build_preview_html(view="config", scope="invalid")
+
+    with pytest.raises(ValueError, match="Unsupported --view"):
+        preview_ui.build_preview_html(view="unknown")
+
+    for theme in ("light", "dark"):
+        html = preview_ui.build_preview_html(view="config", theme=theme)
+        assert f'data-orca-theme="{theme}"' in html
+        assert '<style id="preview-theme-override">' in html
+        assert html.index('<style id="preview-theme-override">') < html.index("</head>")
+        assert f'const configuredTheme = "{theme}";' in html
+
+    monkeypatch.setattr(
+        preview_ui,
+        "render_config_ui_html",
+        lambda *_a, **_kw: '<html lang="en"><body></body></html>',
+    )
+    with pytest.raises(RuntimeError, match="</head>"):
+        preview_ui.build_preview_html(view="config", theme="light")
+
+    monkeypatch.setattr(
+        preview_ui,
+        "render_config_ui_html",
+        lambda *_a, **_kw: "<html><head></head><body></body></html>",
+    )
+    with pytest.raises(RuntimeError, match='<html lang="en">'):
+        preview_ui.build_preview_html(view="config", theme="dark")
+
+
+def test_build_preview_html_config_nightly_mock_bridge_contract() -> None:
+    html = preview_ui.build_preview_html(
+        view="config",
+        theme="light",
+        selected="Voron-2.4",
+        scope="preset",
+        read_only=True,
+        has_preset_override=True,
+    )
+    for token in (
+        "getConfig",
+        "getContext",
+        "onConfig",
+        "onTheme",
+        "saveConfig",
+        "restoreDefaults",
+        "setTimeout",
+        "clearTimeout",
+        "hasPresetOverride",
+        "readOnly",
+        "scope",
+        "window.__previewSavedConfig",
+        "window.__previewRestoredDefaults",
+        "return undefined;",
+        "matchMedia",
+    ):
+        assert token in html
+    assert '"scope": "preset"' in html
+    assert '"readOnly": true' in html
+    assert '"hasPresetOverride": true' in html
+
+
+def test_config_mock_bridge_coalesces_back_to_back_notifications() -> None:
+    import re
+    import shutil
+    import subprocess
+
+    node_bin = shutil.which("node")
+    if node_bin is None:
+        pytest.skip("node not installed")
+
+    html = preview_ui.build_preview_html(
+        view="config",
+        theme="dark",
+        selected="X1C-Demo",
+        scope="preset",
+        read_only=False,
+        has_preset_override=False,
+    )
+    scripts = re.findall(r"<script>([\s\S]*?)</script>", html)
+    bridge_js = next(s for s in scripts if "window.orca" in s and "restoreDefaults" in s)
+    harness = f"""
+const window = {{ matchMedia: () => ({{ matches: false }}) }};
+{bridge_js}
+const cfgEvents = [];
+const themeEvents = [];
+window.orca.onConfig((payload) => cfgEvents.push({{ payload, ctx: window.orca.getContext() }}));
+window.orca.onTheme((t) => themeEvents.push(t));
+if (cfgEvents.length !== 1 || JSON.parse(cfgEvents[0].payload).profile !== "X1C-Demo") {{
+  throw new Error("Expected synchronous initial onConfig");
+}}
+if (themeEvents.length !== 1 || themeEvents[0] !== "dark") {{
+  throw new Error("Expected synchronous initial onTheme");
+}}
+const r1 = window.orca.saveConfig({{ profile: "Voron-2.4" }});
+if (window.orca.getContext().hasPresetOverride !== true) {{
+  throw new Error("Expected saveConfig to set hasPresetOverride=true");
+}}
+const r2 = window.orca.restoreDefaults();
+if (window.orca.getContext().hasPresetOverride !== false) {{
+  throw new Error("Expected restoreDefaults to clear hasPresetOverride=false");
+}}
+if (cfgEvents.length !== 1) {{
+  throw new Error("Expected async notification, got synchronous count " + cfgEvents.length);
+}}
+if (r1 !== undefined || r2 !== undefined) {{
+  throw new Error("Expected undefined fire-and-forget returns");
+}}
+setTimeout(() => {{
+  if (cfgEvents.length !== 2) {{
+    throw new Error("Expected coalesced single async notification, got " + cfgEvents.length);
+  }}
+  if (JSON.parse(cfgEvents[1].payload).profile !== "") {{
+    throw new Error("Expected final restored profile '', got " + cfgEvents[1].payload);
+  }}
+  if (cfgEvents[1].ctx.hasPresetOverride !== false) {{
+    throw new Error("Expected hasPresetOverride=false matching final state");
+  }}
+  console.log("COALESCE_OK");
+}}, 20);
+"""
+    proc = subprocess.run([node_bin, "-e", harness], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+    assert "COALESCE_OK" in proc.stdout
+
+
+def test_main_cli_scope_read_only_and_preset_override_flags(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out_cfg = tmp_path / "preset.html"
+    rc = preview_ui.main(
+        [
+            "--view",
+            "config",
+            "--scope",
+            "preset",
+            "--read-only",
+            "--has-preset-override",
+            "--selected",
+            "X1C-Demo",
+            "--no-open",
+            "--out",
+            str(out_cfg),
+        ]
+    )
+    assert rc == 0
+    assert str(out_cfg) in capsys.readouterr().out
+    html = out_cfg.read_text(encoding="utf-8")
+    assert '"scope": "preset"' in html
+    assert '"readOnly": true' in html
+    assert '"hasPresetOverride": true' in html
+    assert '"X1C-Demo"' in html
+
+    assert preview_ui.main(["--view", "config", "--scope", "bad", "--no-open"]) == 2
 
 
 @pytest.mark.ui
