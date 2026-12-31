@@ -341,3 +341,56 @@ def test_inactive_mode_inputs_retained_when_valid_and_dropped_when_invalid(tmp_p
     nd_prof = store.get_profile("NonDictMeas")
     assert nd_prof is not None
     assert nd_prof["measurements"]["xy"] == {"ac": None, "bd": None, "ad": None}
+
+
+def test_case_insensitive_uniqueness_matrix_and_casefold_lookup(tmp_path: Path) -> None:
+    from skewshift.profile_store import find_profile_key_casefold
+
+    store = ProfileStore(tmp_path)
+    store.upsert_profile("X1C-Demo", _diag_profile(ac=141.52, bd=141.30, ad=100.01))
+    store.upsert_profile("Voron-2.4", _diag_profile(ac=141.42, bd=141.42, ad=None))
+
+    # Casefold lookup helper prefers exact match, then falls back to .casefold().
+    profiles = store.load()["profiles"]
+    assert find_profile_key_casefold(profiles, "X1C-Demo") == "X1C-Demo"
+    assert find_profile_key_casefold(profiles, "x1c-demo") == "X1C-Demo"
+    assert find_profile_key_casefold(profiles, "missing") is None
+
+    # Create with case collision and allow_overwrite=False is rejected.
+    with pytest.raises(ProfileStoreError, match="already exists"):
+        store.upsert_profile("x1c-demo", _diag_profile(), allow_overwrite=False)
+
+    # Create with case collision and allow_overwrite=True replaces the existing key cleanly.
+    store.upsert_profile(
+        "x1c-DEMO",
+        _diag_profile(ac=141.60, bd=141.20, ad=100.0),
+        allow_overwrite=True,
+    )
+    assert store.list_profile_names() == ["Voron-2.4", "x1c-DEMO"]
+    assert "X1C-Demo" not in store.load()["profiles"]
+
+    # Rename onto a different profile's case variant is rejected; original stays intact.
+    with pytest.raises(ProfileStoreError, match="already exists"):
+        store.upsert_profile("voron-2.4", _diag_profile(), previous_name="x1c-DEMO")
+    assert "x1c-DEMO" in store.load()["profiles"]
+
+    # Case-only self-rename succeeds and removes the old casing key.
+    store.upsert_profile(
+        "X1C-Demo",
+        _diag_profile(ac=141.55, bd=141.25, ad=100.0),
+        previous_name="x1c-DEMO",
+    )
+    assert store.list_profile_names() == ["Voron-2.4", "X1C-Demo"]
+    assert "x1c-DEMO" not in store.load()["profiles"]
+
+    # Grandfathered pre-existing case-colliding v1 file loads without crashing,
+    # while new writes colliding with other keys are rejected.
+    legacy = store.load()
+    legacy["profiles"]["x1c-demo"] = _diag_profile(ac=141.42, bd=141.42, ad=None)
+    legacy["profiles"]["x1c-demo"]["factors"] = {"s_xy": 0.0, "s_xz": 0.0, "s_yz": 0.0}
+    (tmp_path / PROFILES_FILENAME).write_text(json.dumps(legacy), encoding="utf-8")
+    loaded = store.load()
+    assert "X1C-Demo" in loaded["profiles"] and "x1c-demo" in loaded["profiles"]
+
+    with pytest.raises(ProfileStoreError, match="already exists"):
+        store.upsert_profile("VORON-2.4", _diag_profile(), previous_name="X1C-Demo")

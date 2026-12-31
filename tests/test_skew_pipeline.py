@@ -677,3 +677,34 @@ def test_parse_printable_area_rejects_bool_object_attributes() -> None:
     ]
     with pytest.raises(ValueError, match="Boolean"):
         parse_printable_area(bad_pts)
+
+
+def test_execute_casefold_fallback_and_ignores_extra_plugin_config_keys(tmp_path: Path) -> None:
+    _seed_profile(tmp_path, "Workshop-X1C", s_xy=0.002)
+    gcode = tmp_path / "casefold.gcode"
+    gcode.write_text("; LAYER_CHANGE\nG1 X10 Y10 E1\n", encoding="utf-8")
+
+    with install_orca_stub(tmp_path) as stub:
+        cap = stub.get_capability(PIPELINE_NAME)
+        assert cap.save_config(json.dumps({"profile": "workshop-x1c", "unexpected_extra": True}))
+        res = cap.execute(
+            SlicingPipelineContext(
+                gcode_path=gcode,
+                config_values={"printable_area": STANDARD_AREA},
+            )
+        )
+        assert res.status == PluginResult.Success
+        assert "Applied SkewShift" in res.message
+
+    # Backward-compatible keyword arguments accepted by render_config_ui_html.
+    html = render_config_ui_html(
+        ["Workshop-X1C", "FallbackOnly"],
+        profiles_map={
+            "Workshop-X1C": {
+                "factors": {"s_xy": 0.002, "s_xz": 0.0, "s_yz": 0.0},
+                "updated_at": "2026-12-31T00:00:00Z",
+            }
+        },
+        allow_firmware_skew_coexistence=True,
+    )
+    assert "Workshop-X1C" in html

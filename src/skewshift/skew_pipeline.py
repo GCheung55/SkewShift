@@ -20,7 +20,12 @@ from skewshift.gcode_processor import (
     rewrite_gcode_atomic,
 )
 from skewshift.math_skew import SkewFactors, validate_skew_factors
-from skewshift.profile_store import ProfileStore, ProfileStoreError, validate_profile_name
+from skewshift.profile_store import (
+    ProfileStore,
+    ProfileStoreError,
+    find_profile_key_casefold,
+    validate_profile_name,
+)
 
 orca: Any = None
 try:
@@ -130,11 +135,29 @@ def parse_printable_area(raw_area: Any) -> BedBounds:
     )
 
 
+def _default_profile_summary() -> dict[str, Any]:
+    return {
+        "factors": {"s_xy": 0.0, "s_xz": 0.0, "s_yz": 0.0},
+        "updated_at": "",
+    }
+
+
 def render_config_ui_html(
     profile_names: list[str],
     error_message: str | None = None,
+    *,
+    profiles_map: dict[str, dict[str, Any]] | None = None,
+    allow_firmware_skew_coexistence: bool = False,
 ) -> str:
-    """Build the self-contained HTML config dialog for `SkewShiftPipeline`."""
+    """Build the self-contained HTML config dialog for `SkewShiftPipeline`.
+
+    Optional keyword arguments (`profiles_map`, `allow_firmware_skew_coexistence`)
+    preserve backward compatibility with the vanilla template until the React/shadcn
+    config UI cutover replaces the template payload format.
+    """
+    _ = allow_firmware_skew_coexistence
+    if profiles_map is not None:
+        _ = {name: profiles_map.get(name, _default_profile_summary()) for name in profile_names}
     payload = _safe_json_for_script(
         {
             "profiles": list(profile_names),
@@ -206,11 +229,12 @@ class SkewShiftPipeline(_SlicingPipelineBase):
         except (ProfileStoreError, RuntimeError, OSError) as exc:
             return self._recoverable_error(f"Failed to load SkewShift profiles: {exc}")
 
-        profile_entry = store_data["profiles"].get(profile_name)
-        if profile_entry is None:
+        resolved_key = find_profile_key_casefold(store_data["profiles"], profile_name)
+        if resolved_key is None:
             return self._recoverable_error(
                 f"Configured SkewShift profile {profile_name!r} was not found in profiles.json"
             )
+        profile_entry = store_data["profiles"][resolved_key]
 
         raw_factors = profile_entry["factors"]
         try:
