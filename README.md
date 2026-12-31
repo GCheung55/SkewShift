@@ -1,4 +1,10 @@
-# SkewShift
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/skewshift-icon-dark.svg">
+    <img src="docs/images/skewshift-icon.svg" alt="SkewShift logo" width="40" height="40" align="left">
+  </picture>
+  &nbsp;SkewShift
+</h1>
 
 In-slicer XY, XZ, and YZ axis skew calibration and arc-safe G-code compensation for OrcaSlicer.
 
@@ -15,7 +21,7 @@ Mechanical frame misalignment on FFF 3D printers introduces non-orthogonal axis 
 
 SkewShift solves this inside OrcaSlicer. You manage named skew profiles in a top-level **SkewShift** tab, select the active profile per process preset, and SkewShift compensates straight moves and linearizes `G17` `G2`/`G3` arcs into `G1` chords during G-code export.
 
-> **Status:** SkewShift is in pre-release development (version `0.0.1`). Core Slices 1–3 ([#4](https://github.com/GCheung55/SkewShift/issues/4), [#5](https://github.com/GCheung55/SkewShift/issues/5), and [#6](https://github.com/GCheung55/SkewShift/issues/6)) are implemented on `main` per [initial-spec.md](docs/design/initial-spec.md). Plugin branding ([#30](https://github.com/GCheung55/SkewShift/issues/30)) and UI screenshots ([#31](https://github.com/GCheung55/SkewShift/issues/31)) are deferred pending final visual design.
+> **Status:** SkewShift is in pre-release development (version `0.0.1`). Core Slices 1–3 ([#4](https://github.com/GCheung55/SkewShift/issues/4), [#5](https://github.com/GCheung55/SkewShift/issues/5), and [#6](https://github.com/GCheung55/SkewShift/issues/6)) are implemented on `main` per [initial-spec.md](docs/design/initial-spec.md). Plugin icon and branding assets ([#30](https://github.com/GCheung55/SkewShift/issues/30)) are added; UI screenshots ([#31](https://github.com/GCheung55/SkewShift/issues/31)) are deferred until the UI redesign ([#74](https://github.com/GCheung55/SkewShift/issues/74)) lands.
 
 ## Features
 
@@ -110,7 +116,8 @@ python scripts/preview_ui.py --view page --theme dark   # Preview UIs locally in
 - [x] **Slice 1 ([#4](https://github.com/GCheung55/SkewShift/issues/4)):** Core skew math, `G17` arc linearization, and streaming G-code processor
 - [x] **Slice 2 ([#5](https://github.com/GCheung55/SkewShift/issues/5)):** OrcaSlicer plugin entrypoint, `ProfileStore`, and `SkewShiftPipeline`
 - [x] **Slice 3 ([#6](https://github.com/GCheung55/SkewShift/issues/6)):** Top-level `SkewShift` calibration tab (`orca.pages`) and bundled static 100 mm STLs
-- [ ] **Visual polish ([#30](https://github.com/GCheung55/SkewShift/issues/30), [#31](https://github.com/GCheung55/SkewShift/issues/31)):** Plugin icon/branding assets and light/dark UI screenshots *(awaiting design)*
+- [x] **Plugin branding ([#30](https://github.com/GCheung55/SkewShift/issues/30)):** Theme-adaptive vector icons (`docs/images/skewshift-icon{,-dark}.svg`) and OrcaCloud PNG exports (`320×320`, `512×512`)
+- [ ] **UI screenshots ([#31](https://github.com/GCheung55/SkewShift/issues/31)):** Light/dark UI screenshots *(blocked on [#74](https://github.com/GCheung55/SkewShift/issues/74))*
 - [ ] **Future work:** Post-skew `G2`/`G3` arc re-fitting, `G18`/`G19` arcs, and `G20` inch unit support
 
 ## License
