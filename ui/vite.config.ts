@@ -1,7 +1,7 @@
 import { fileURLToPath, URL } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import browserslist from "browserslist";
-import { browserslistToTargets } from "lightningcss";
+import { browserslistToTargets, Features } from "lightningcss";
 import { viteSingleFile } from "vite-plugin-singlefile";
 import { defineConfig } from "vitest/config";
 
@@ -28,9 +28,12 @@ export default defineConfig({
     transformer: "lightningcss",
     lightningcss: {
       targets: lightningTargets,
+      exclude: Features.LightDark,
     },
   },
   build: {
+    target: ["chrome111", "safari16.4"],
+    cssTarget: ["chrome111", "safari16.4"],
     outDir: `dist-${buildTarget}`,
     emptyOutDir: true,
     cssCodeSplit: false,
