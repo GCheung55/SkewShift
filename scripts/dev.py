@@ -38,6 +38,13 @@ _ROOT_DOC_NAMES = (
     "CODE_OF_CONDUCT.md",
 )
 _IGNORED_SCHEMES = ("http://", "https://", "mailto:", "tel:", "data:", "javascript:")
+UI_CHECK_SCRIPTS: tuple[str, ...] = (
+    "lint",
+    "format:check",
+    "typecheck",
+    "test:coverage",
+    "build",
+)
 
 
 def _venv_python(venv_dir: Path) -> Path | None:
@@ -79,6 +86,40 @@ def resolve_python(repo_root: Path = REPO_ROOT) -> Path:
                     return main_py
 
     return Path(sys.executable)
+
+
+def resolve_npm() -> str:
+    """Return the path to the `npm` executable on `PATH`."""
+    candidates = ("npm.cmd", "npm") if sys.platform == "win32" else ("npm",)
+    for name in candidates:
+        found = shutil.which(name)
+        if found is not None:
+            return found
+    raise FileNotFoundError(
+        "npm executable not found on PATH; install Node.js 22+ to run UI commands."
+    )
+
+
+def ui_install(*, repo_root: Path = REPO_ROOT) -> None:
+    """Install locked UI dependencies with `npm --prefix ui ci`."""
+    subprocess.run([resolve_npm(), "--prefix", "ui", "ci"], cwd=repo_root, check=True)
+
+
+def ui_build(*, repo_root: Path = REPO_ROOT) -> None:
+    """Build the UI bundle with `npm --prefix ui run build`."""
+    subprocess.run([resolve_npm(), "--prefix", "ui", "run", "build"], cwd=repo_root, check=True)
+
+
+def ui_test(*, repo_root: Path = REPO_ROOT) -> None:
+    """Run UI unit tests with `npm --prefix ui run test`."""
+    subprocess.run([resolve_npm(), "--prefix", "ui", "run", "test"], cwd=repo_root, check=True)
+
+
+def ui_check(*, repo_root: Path = REPO_ROOT) -> None:
+    """Run all UI quality gates sequentially, stopping on the first failure."""
+    npm = resolve_npm()
+    for script in UI_CHECK_SCRIPTS:
+        subprocess.run([npm, "--prefix", "ui", "run", script], cwd=repo_root, check=True)
 
 
 def _src_pythonpath_env(repo_root: Path) -> dict[str, str]:
@@ -501,6 +542,13 @@ def build_parser() -> argparse.ArgumentParser:
         "check-docs",
         help="Validate relative documentation links/images and OrcaCloud description rules.",
     )
+    sub.add_parser("ui-install", help="Install UI dependencies with `npm --prefix ui ci`.")
+    sub.add_parser("ui-build", help="Build the UI bundle with `npm --prefix ui run build`.")
+    sub.add_parser("ui-test", help="Run UI tests with `npm --prefix ui run test`.")
+    sub.add_parser(
+        "ui-check",
+        help="Run UI lint, format check, typecheck, coverage tests, and build.",
+    )
 
     return parser
 
@@ -548,6 +596,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "check-docs":
             checked = check_docs(repo_root=REPO_ROOT)
             print(f"Checked {checked} documentation files: all links valid.")
+            return 0
+        if args.command == "ui-install":
+            ui_install(repo_root=REPO_ROOT)
+            return 0
+        if args.command == "ui-build":
+            ui_build(repo_root=REPO_ROOT)
+            return 0
+        if args.command == "ui-test":
+            ui_test(repo_root=REPO_ROOT)
+            return 0
+        if args.command == "ui-check":
+            ui_check(repo_root=REPO_ROOT)
             return 0
     except (ValueError, FileNotFoundError, OSError, subprocess.CalledProcessError) as exc:
         print(f"dev.py error: {exc}", file=sys.stderr)

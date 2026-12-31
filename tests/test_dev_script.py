@@ -228,3 +228,176 @@ def test_run_tests_arc_detection_catches_padded_and_spaceless_arcs(
     monkeypatch.setattr(subprocess, "run", fake_run)
     with pytest.raises(ValueError, match="still contains arc move"):
         dev.run_tests(repo_root=tmp_path)
+
+
+def test_resolve_npm_platform_and_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    # POSIX uses `npm`.
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(dev.shutil, "which", lambda name: "/usr/bin/npm" if name == "npm" else None)
+    assert dev.resolve_npm() == "/usr/bin/npm"
+
+    # Windows prefers `npm.cmd`.
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(
+        dev.shutil,
+        "which",
+        lambda name: f"C:\\nodejs\\{name}" if name in {"npm.cmd", "npm"} else None,
+    )
+    assert dev.resolve_npm() == "C:\\nodejs\\npm.cmd"
+
+    # Windows falls back to `npm` if `npm.cmd` is absent.
+    monkeypatch.setattr(
+        dev.shutil,
+        "which",
+        lambda name: "C:\\nodejs\\npm" if name == "npm" else None,
+    )
+    assert dev.resolve_npm() == "C:\\nodejs\\npm"
+
+    # Missing executable raises a clear FileNotFoundError.
+    monkeypatch.setattr(dev.shutil, "which", lambda name: None)
+    with pytest.raises(
+        FileNotFoundError,
+        match=r"npm executable not found on PATH; install Node\.js 22\+ to run UI commands\.",
+    ):
+        dev.resolve_npm()
+
+
+@pytest.mark.parametrize(
+    ("helper_name", "expected_args"),
+    [
+        ("ui_install", ["--prefix", "ui", "ci"]),
+        ("ui_build", ["--prefix", "ui", "run", "build"]),
+        ("ui_test", ["--prefix", "ui", "run", "test"]),
+    ],
+)
+def test_ui_helpers_invoke_expected_npm_command(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    helper_name: str,
+    expected_args: list[str],
+) -> None:
+    calls: list[tuple[list[str], Path | None, bool]] = []
+
+    monkeypatch.setattr(dev, "resolve_npm", lambda: "/opt/node/bin/npm")
+
+    def fake_run(
+        cmd: list[str],
+        *,
+        cwd: Path | None = None,
+        check: bool = False,
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append((cmd, cwd, check))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    getattr(dev, helper_name)(repo_root=tmp_path)
+
+    assert calls == [(["/opt/node/bin/npm", *expected_args], tmp_path, True)]
+
+
+def test_ui_check_runs_all_scripts_in_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    resolve_calls = 0
+    calls: list[tuple[list[str], Path | None, bool]] = []
+
+    def fake_resolve_npm() -> str:
+        nonlocal resolve_calls
+        resolve_calls += 1
+        return "/opt/node/bin/npm"
+
+    def fake_run(
+        cmd: list[str],
+        *,
+        cwd: Path | None = None,
+        check: bool = False,
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append((cmd, cwd, check))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(dev, "resolve_npm", fake_resolve_npm)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    dev.ui_check(repo_root=tmp_path)
+
+    assert resolve_calls == 1
+    assert dev.UI_CHECK_SCRIPTS == ("lint", "format:check", "typecheck", "test:coverage", "build")
+    assert calls == [
+        (["/opt/node/bin/npm", "--prefix", "ui", "run", script], tmp_path, True)
+        for script in ("lint", "format:check", "typecheck", "test:coverage", "build")
+    ]
+
+
+def test_ui_check_stops_on_first_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    invoked_scripts: list[str] = []
+
+    monkeypatch.setattr(dev, "resolve_npm", lambda: "/opt/node/bin/npm")
+
+    def fake_run(
+        cmd: list[str],
+        *,
+        cwd: Path | None = None,
+        check: bool = False,
+    ) -> subprocess.CompletedProcess[str]:
+        script = cmd[-1]
+        invoked_scripts.append(script)
+        if script == "format:check":
+            raise subprocess.CalledProcessError(1, cmd)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        dev.ui_check(repo_root=tmp_path)
+
+    assert invoked_scripts == ["lint", "format:check"]
+
+
+@pytest.mark.parametrize("subcommand", ["ui-install", "ui-build", "ui-test", "ui-check"])
+def test_main_ui_subcommands_exit_zero(monkeypatch: pytest.MonkeyPatch, subcommand: str) -> None:
+    calls: list[list[str]] = []
+
+    monkeypatch.setattr(dev, "resolve_npm", lambda: "/opt/node/bin/npm")
+
+    def fake_run(
+        cmd: list[str],
+        *,
+        cwd: Path | None = None,
+        check: bool = False,
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append(cmd)
+        assert cwd == dev.REPO_ROOT
+        assert check is True
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert dev.main([subcommand]) == 0
+    assert len(calls) == (len(dev.UI_CHECK_SCRIPTS) if subcommand == "ui-check" else 1)
+
+
+@pytest.mark.parametrize("subcommand", ["ui-install", "ui-build", "ui-test", "ui-check"])
+def test_main_ui_subcommands_exit_one_on_missing_npm_and_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    subcommand: str,
+) -> None:
+    def raise_missing() -> str:
+        raise FileNotFoundError("npm executable not found on PATH")
+
+    monkeypatch.setattr(dev, "resolve_npm", raise_missing)
+    assert dev.main([subcommand]) == 1
+    assert "dev.py error:" in capsys.readouterr().err
+
+    monkeypatch.setattr(dev, "resolve_npm", lambda: "/opt/node/bin/npm")
+
+    def raise_called_process_error(
+        cmd: list[str],
+        *,
+        cwd: Path | None = None,
+        check: bool = False,
+    ) -> subprocess.CompletedProcess[str]:
+        raise subprocess.CalledProcessError(2, cmd)
+
+    monkeypatch.setattr(subprocess, "run", raise_called_process_error)
+    assert dev.main([subcommand]) == 1
+    assert "dev.py error:" in capsys.readouterr().err
