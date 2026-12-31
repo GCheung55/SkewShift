@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en" style="color-scheme: dark;">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SkewShift — Calibrate &amp; Models (Dark)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../design-systems/skewshift-dark/tailwind.config.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    [hidden] { display: none !important; }
+    * { box-shadow: none !important; }
+  </style>
+</head>
+<body class="bg-background text-on-background font-sans antialiased">
+  <div class="min-h-screen flex flex-col bg-background text-on-background">
+
+    <!-- Top Header Bar -->
+    <header class="w-full bg-surface-container-low border-b border-outline-variant">
+      <div class="max-w-[960px] mx-auto px-5 py-3.5 flex items-center justify-between gap-4 flex-wrap">
+        <div class="flex items-center gap-3 min-w-0">
+          <!-- Exact SkewShift Dark SVG Logo -->
+          <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 64 64" class="shrink-0" aria-hidden="true">
+            <polygon points="17.5,18.2 55.5,7.9 46.5,45.8 8.5,56.1" fill="#24c2e8" fill-opacity="0.11"/>
+            <rect x="10.5" y="11.6" width="43" height="40.8" fill="#24c2e8" fill-opacity="0.05"/>
+            <rect x="10.5" y="11.6" width="43" height="40.8" fill="none" stroke="#24c2e8" stroke-width="3.0" stroke-linejoin="miter"/>
+            <polygon points="17.5,18.2 55.5,7.9 46.5,45.8 8.5,56.1" fill="none" stroke="#25e4a7" stroke-width="2.7" stroke-linejoin="miter"/>
+          </svg>
+          <div class="min-w-0">
+            <h1 class="font-sans text-page-title text-on-surface" data-design-text-token="page-title">SkewShift</h1>
+            <p class="font-sans text-body-description text-on-surface-variant text-pretty" data-design-text-token="body-description">
+              In-slicer XY, XZ, and YZ axis skew calibration and arc-safe G-code compensation.
+            </p>
+          </div>
+        </div>
+
+        <span class="inline-flex items-center px-2.5 py-1 rounded-card border border-outline-variant bg-surface-container font-mono text-body-description text-on-surface-variant shrink-0" data-design-text-token="body-description">
+          orca.pages
+        </span>
+      </div>
+    </header>
+
+    <!-- Main Centered Container -->
+    <main class="w-full max-w-[960px] mx-auto px-5 py-5 flex flex-col gap-6 flex-1 min-w-0">
+
+      <!-- 4 Horizontal Tabs (shadcn/ui Tabs) -->
+      <nav aria-label="SkewShift sections" class="border-b border-outline-variant">
+        <div role="tablist" class="flex flex-wrap items-center gap-x-6 gap-y-1">
+          <button
+            type="button"
+            role="tab"
+            aria-selected="true"
+            class="pb-2.5 pt-1 border-b-2 border-surface-tint text-surface-tint font-sans text-field-label whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-surface-tint"
+            data-design-text-token="field-label"
+          >
+            Calibrate &amp; Models
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected="false"
+            class="pb-2.5 pt-1 border-b-2 border-transparent text-on-surface-variant hover:text-on-surface font-sans text-field-label whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-surface-tint"
+            data-design-text-token="field-label"
+          >
+            Profiles
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected="false"
+            class="pb-2.5 pt-1 border-b-2 border-transparent text-on-surface-variant hover:text-on-surface font-sans text-field-label whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-surface-tint"
+            data-design-text-token="field-label"
+          >
+            Firmware Commands
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected="false"
+            class="pb-2.5 pt-1 border-b-2 border-transparent text-on-surface-variant hover:text-on-surface font-sans text-field-label whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-surface-tint"
+            data-design-text-token="field-label"
+          >
+            Guide / How-To
+          </button>
+        </div>
+      </nav>
+
+      <!-- Section 1: Calibration Model Selection -->
+      <section aria-labelledby="section-model-selection" class="flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+          <h2 id="section-model-selection" class="font-sans text-section-heading text-on-surface" data-design-text-token="section-heading">
+            Calibration Model Selection
+          </h2>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-control bg-secondary border border-outline text-on-secondary hover:bg-surface-container font-sans text-body-description transition-colors"
+            data-design-text-token="body-description"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
+              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+            </svg>
+            <span>View guide</span>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch" id="model-cards-grid">
+          <!-- Card 1: XY Frame (Selected) -->
+          <button
+            type="button"
+            data-model="xy"
+            aria-pressed="true"
+            class="model-card text-left h-full p-4 rounded-card border-2 border-surface-tint bg-selected-card-bg flex flex-col justify-between gap-3 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-surface-tint"
+          >
+            <div class="flex flex-col gap-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-sans text-section-heading text-on-surface" data-design-text-token="section-heading">XY Frame</span>
+                <span class="selected-badge inline-flex items-center px-2 py-0.5 rounded-card bg-badge-active-bg border border-badge-active-border text-badge-active-text font-sans text-group-label" data-design-text-token="group-label">
+                  Selected
+                </span>
+              </div>
+              <p class="font-sans text-body-description text-on-surface-variant text-pretty" data-design-text-token="body-description">
+                Calibrates bed-plane squareness (<code class="font-mono text-on-surface bg-surface-container px-1 py-0.5 rounded-control border border-outline-variant">XY</code> plane).
+              </p>
+            </div>
+            <div class="pt-2 border-t border-outline-variant flex flex-col gap-1">
+              <span class="font-sans text-group-label uppercase text-on-surface-variant" data-design-text-token="group-label">Mapped STL</span>
+              <code class="font-mono text-body-description text-on-surface break-all" data-design-text-token="body-description">calibration_xy_100mm.stl</code>
+            </div>
+          </button>
+
+          <!-- Card 2: XZ / YZ Guides -->
+          <button
+            type="button"
+            data-model="xzyz"
+            aria-pressed="false"
+            class="model-card text-left h-full p-4 rounded-card border border-outline-variant bg-surface hover:bg-surface-container flex flex-col justify-between gap-3 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-surface-tint"
+          >
+            <div class="flex flex-col gap-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-sans text-section-heading text-on-surface" data-design-text-token="section-heading">XZ / YZ Guides</span>
+                <span class="selected-badge hidden inline-flex items-center px-2 py-0.5 rounded-card bg-badge-active-bg border border-badge-active-border text-badge-active-text font-sans text-group-label" data-design-text-token="group-label">
+                  Selected
+                </span>
+              </div>
+              <p class="font-sans text-body-description text-on-surface-variant text-pretty" data-design-text-token="body-description">
+                Calibrates upright gantry squareness (<code class="font-mono text-on-surface bg-surface-container px-1 py-0.5 rounded-control border border-outline-variant">XZ</code> and <code class="font-mono text-on-surface bg-surface-container px-1 py-0.5 rounded-control border border-outline-variant">YZ</code> planes).
+              </p>
+            </div>
+            <div class="pt-2 border-t border-outline-variant flex flex-col gap-1">
+              <span class="font-sans text-group-label uppercase text-on-surface-variant" data-design-text-token="group-label">Mapped STLs</span>
+              <code class="font-mono text-body-description text-on-surface break-all" data-design-text-token="body-description">calibration_xz_100mm.stl, calibration_yz_100mm.stl</code>
+            </div>
+          </button>
+
+          <!-- Card 3: Full 3-Plane Block -->
+          <button
+            type="button"
+            data-model="full"
+            aria-pressed="false"
+            class="model-card text-left h-full p-4 rounded-card border border-outline-variant bg-surface hover:bg-surface-container flex flex-col justify-between gap-3 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-surface-tint"
+          >
+            <div class="flex flex-col gap-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-sans text-section-heading text-on-surface" data-design-text-token="section-heading">Full 3-Plane Block</span>
+                <span class="selected-badge hidden inline-flex items-center px-2 py-0.5 rounded-card bg-badge-active-bg border border-badge-active-border text-badge-active-text font-sans text-group-label" data-design-text-token="group-label">
+                  Selected
+                </span>
+              </div>
+              <p class="font-sans text-body-description text-on-surface-variant text-pretty" data-design-text-token="body-description">
+                Calibrates all three axes (<code class="font-mono text-on-surface bg-surface-container px-1 py-0.5 rounded-control border border-outline-variant">XY</code>, <code class="font-mono text-on-surface bg-surface-container px-1 py-0.5 rounded-control border border-outline-variant">XZ</code>, <code class="font-mono text-on-surface bg-surface-container px-1 py-0.5 rounded-control border border-outline-variant">YZ</code>).
+              </p>
+            </div>
+            <div class="pt-2 border-t border-outline-variant flex flex-col gap-1">
+              <span class="font-sans text-group-label uppercase text-on-surface-variant" data-design-text-token="group-label">Mapped STLs</span>
+              <span class="font-sans text-body-description text-on-surface" data-design-text-token="body-description">All 3 single-plane STLs (or external 3-plane block)</span>
+            </div>
+          </button>
+        </div>
+      </section>
+
+      <!-- Section 2: Prepare / Copy Calibration STL Paths (shadcn/ui Card) -->
+      <section aria-labelledby="section-stl-paths" class="rounded-card border border-outline-variant bg-surface p-4 flex flex-col gap-4">
+        <div class="flex items-start justify-between gap-4 flex-wrap">
+          <div class="flex flex-col gap-1 min-w-0 flex-1">
+            <h2 id="section-stl-paths" class="font-sans text-section-heading text-on-surface" data-design-text-token="section-heading">
+              Prepare / Copy Calibration STL Paths
+            </h2>
+            <p class="font-sans text-body-description text-on-surface-variant text-pretty max-w-prose" data-design-text-token="body-description">
+              Materialize bundled 100 mm STL files into plugin storage, then drag or use <strong class="font-semibold text-on-surface">File &rarr; Import</strong> onto the OrcaSlicer build plate.
+            </p>
+          </div>
+          <button
+            type="button"
+            id="prepare-stl-btn"
+            class="inline-flex items-center justify-center px-3 py-1.5 rounded-control bg-secondary border border-outline text-on-secondary hover:bg-surface-container font-sans text-field-label whitespace-nowrap shrink-0 transition-colors"
+            data-design-text-token="field-label"
+          >
+            Prepare STL Paths
+          </button>
+        </div>
+
+        <!-- Single read-only monospace path row matching selected XY Frame -->
+        <div id="stl-paths-list" class="flex flex-col gap-2">
+          <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+            <div class="flex items-center gap-2 flex-1 min-w-0">
+              <span class="inline-flex items-center px-2 py-0.5 rounded-card bg-badge-active-bg border border-badge-active-border text-badge-active-text font-mono text-group-label shrink-0" data-design-text-token="group-label">
+                XY
+              </span>
+              <input
+                type="text"
+                readonly
+                aria-label="XY calibration STL path"
+                value="/.../orca_plugins/plugin_data/skewshift/calibration_stls/calibration_xy_100mm.stl"
+                class="stl-path-input w-full min-w-0 px-3 py-1.5 rounded-control border border-outline bg-surface-container font-mono text-mono-value text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-surface-tint focus:border-surface-tint"
+                data-design-text-token="mono-value"
+              >
+            </div>
+            <button
+              type="button"
+              class="copy-path-btn inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-control bg-secondary border border-outline text-on-secondary hover:bg-surface-container font-sans text-field-label whitespace-nowrap shrink-0 transition-colors"
+              data-design-text-token="field-label"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+              </svg>
+              <span>Copy Path</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 3: Calibration Measurements & Live Preview (shadcn/ui Card) -->
+      <section aria-labelledby="section-measurements" class="rounded-card border border-outline-variant bg-surface p-4 flex flex-col gap-5">
+        <!-- Card Header with Title + Right-Aligned Input Mode Select -->
+        <div class="flex items-center justify-between gap-4 flex-wrap pb-3 border-b border-outline-variant">
+          <h2 id="section-measurements" class="font-sans text-section-heading text-on-surface" data-design-text-token="section-heading">
+            XY Plane Measurements
+          </h2>
+
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <label for="input-mode-select" class="font-sans text-field-label text-on-surface whitespace-nowrap" data-design-text-token="field-label">
+              Input Mode
+            </label>
+            <select
+              id="input-mode-select"
+              class="px-3 py-1.5 pr-8 rounded-control border border-outline bg-surface-container font-sans text-body-description text-on-surface focus:outline-none focus:ring-1 focus:ring-surface-tint focus:border-surface-tint"
+              data-design-text-token="body-description"
+            >
+              <option value="diagonal" selected>Diagonal (AC / BD / AD)</option>
+              <option value="angle">Angle</option>
+              <option value="tangent">Tangent</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Profile Name Field -->
+        <div class="flex flex-col gap-1.5 max-w-md">
+          <label for="profile-name-input" class="font-sans text-field-label text-on-surface" data-design-text-token="field-label">
+            Profile Name
+          </label>
+          <input
+            id="profile-name-input"
+            type="text"
+            placeholder="X1C-Workshop-01"
+            class="w-full px-3 py-2 rounded-control border border-outline bg-surface-container font-mono text-mono-value text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:ring-1 focus:ring-surface-tint focus:border-surface-tint"
+            data-design-text-token="mono-value"
+          >
+          <p class="font-sans text-body-description text-on-surface-variant" data-design-text-token="body-description">
+            1–80 printable characters, unique case-insensitively
+          </p>
+        </div>
+
+        <!-- 3-Column Numeric Input Row -->
+        <div class="flex flex-col gap-2">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <!-- Diagonal A–C (ac) -->
+            <div class="flex flex-col gap-1.5">
+              <label for="input-ac" class="font-sans text-field-label text-on-surface" data-design-text-token="field-label">
+                Diagonal A–C (<code class="font-mono font-medium">ac</code>)
+              </label>
+              <div class="flex items-center rounded-control border border-outline bg-surface-container focus-within:ring-1 focus-within:ring-surface-tint focus-within:border-surface-tint overflow-hidden">
+                <input
+                  id="input-ac"
+                  type="number"
+                  step="0.01"
+                  value="141.52"
+                  class="w-full min-w-0 px-3 py-2 border-0 bg-transparent font-mono text-mono-value tabular-nums text-on-surface focus:outline-none focus:ring-0"
+                  data-design-text-token="mono-value"
+                >
+                <span class="px-2.5 py-2 border-l border-outline-variant bg-surface font-mono text-body-description text-on-surface-variant select-none shrink-0" data-design-text-token="body-description">
+                  mm
+                </span>
+              </div>
+            </div>
+
+            <!-- Diagonal B–D (bd) -->
+            <div class="flex flex-col gap-1.5">
+              <label for="input-bd" class="font-sans text-field-label text-on-surface" data-design-text-token="field-label">
+                Diagonal B–D (<code class="font-mono font-medium">bd</code>)
+              </label>
+              <div class="flex items-center rounded-control border border-outline bg-surface-container focus-within:ring-1 focus-within:ring-surface-tint focus-within:border-surface-tint overflow-hidden">
+                <input
+                  id="input-bd"
+                  type="number"
+                  step="0.01"
+                  value="141.30"
+                  class="w-full min-w-0 px-3 py-2 border-0 bg-transparent font-mono text-mono-value tabular-nums text-on-surface focus:outline-none focus:ring-0"
+                  data-design-text-token="mono-value"
+                >
+                <span class="px-2.5 py-2 border-l border-outline-variant bg-surface font-mono text-body-description text-on-surface-variant select-none shrink-0" data-design-text-token="body-description">
+                  mm
+                </span>
+              </div>
+            </div>
+
+            <!-- Edge A–D (ad, optional) -->
+            <div class="flex flex-col gap-1.5">
+              <label for="input-ad" class="font-sans text-field-label text-on-surface" data-design-text-token="field-label">
+                Edge A–D (<code class="font-mono font-medium">ad</code>, optional)
+              </label>
+              <div class="flex items-center rounded-control border border-outline bg-surface-container focus-within:ring-1 focus-within:ring-surface-tint focus-within:border-surface-tint overflow-hidden">
+                <input
+                  id="input-ad"
+                  type="number"
+                  step="0.01"
+                  value="100.01"
+                  class="w-full min-w-0 px-3 py-2 border-0 bg-transparent font-mono text-mono-value tabular-nums text-on-surface focus:outline-none focus:ring-0"
+                  data-design-text-token="mono-value"
+                >
+                <span class="px-2.5 py-2 border-l border-outline-variant bg-surface font-mono text-body-description text-on-surface-variant select-none shrink-0" data-design-text-token="body-description">
+                  mm
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <p class="font-sans text-body-description text-on-surface-variant text-pretty" data-design-text-token="body-description">
+            Measure opposite diagonals <strong class="font-semibold text-on-surface">A–C</strong> and <strong class="font-semibold text-on-surface">B–D</strong> across the frame. Optional edge <strong class="font-semibold text-on-surface">A–D</strong> is only needed if X/Y legs differ in length (leaving it blank assumes equal legs).
+          </p>
+        </div>
+
+        <!-- Live Skew Preview Bar -->
+        <div class="rounded-control bg-surface-container border border-outline-variant px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap">
+          <div class="flex items-center gap-3 flex-wrap">
+            <span class="inline-flex items-center px-2 py-0.5 rounded-card bg-badge-active-bg border border-badge-active-border text-badge-active-text font-sans text-group-label" data-design-text-token="group-label">
+              XY Active
+            </span>
+            <div class="flex items-center gap-4 flex-wrap font-mono text-mono-value tabular-nums text-on-surface">
+              <span id="preview-sxy" data-design-text-token="mono-value">s_xy = +0.001556</span>
+              <span id="preview-theta" data-design-text-token="mono-value">&theta;_xy = +0.089&deg;</span>
+            </div>
+          </div>
+          <span class="font-sans text-body-description text-on-surface-variant" data-design-text-token="body-description">
+            Within &plusmn;5.0&deg; limit
+          </span>
+        </div>
+
+        <!-- Bottom Right Action Buttons -->
+        <div class="flex items-center justify-end gap-2.5 pt-1 flex-wrap">
+          <button
+            type="button"
+            id="clear-btn"
+            class="inline-flex items-center justify-center px-4 py-2 rounded-control bg-secondary border border-outline text-on-secondary hover:bg-surface-container font-sans text-field-label transition-colors"
+            data-design-text-token="field-label"
+          >
+            Clear
+          </button>
+          <button
+            type="button"
+            id="save-profile-btn"
+            class="inline-flex items-center justify-center px-4 py-2 rounded-control bg-primary hover:bg-primary-container hover:text-on-primary-container text-on-primary font-sans text-field-label transition-colors"
+            data-design-text-token="field-label"
+          >
+            Save Profile
+          </button>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const acInput = document.getElementById('input-ac');
+      const bdInput = document.getElementById('input-bd');
+      const adInput = document.getElementById('input-ad');
+      const sxyOut = document.getElementById('preview-sxy');
+      const thetaOut = document.getElementById('preview-theta');
+      const clearBtn = document.getElementById('clear-btn');
+      const profileNameInput = document.getElementById('profile-name-input');
+
+      function updateSkewPreview() {
+        const ac = parseFloat(acInput.value);
+        const bd = parseFloat(bdInput.value);
+        const adRaw = adInput.value.trim();
+        const ad = adRaw === '' ? null : parseFloat(adRaw);
+        if (!isFinite(ac) || !isFinite(bd) || ac <= 0 || bd <= 0 || (ad !== null && (!isFinite(ad) || ad <= 0))) {
+          sxyOut.textContent = 's_xy = —';
+          thetaOut.textContent = 'θ_xy = —';
+          return;
+        }
+        const acSq = ac * ac;
+        const bdSq = bd * bd;
+        let cosAlpha;
+        if (ad === null) {
+          cosAlpha = (acSq - bdSq) / (acSq + bdSq);
+        } else {
+          const abSq = 0.5 * (acSq + bdSq) - ad * ad;
+          if (abSq <= 0) {
+            sxyOut.textContent = 's_xy = —';
+            thetaOut.textContent = 'θ_xy = —';
+            return;
+          }
+          cosAlpha = (acSq - bdSq) / (4 * Math.sqrt(abSq) * ad);
+        }
+        if (Math.abs(cosAlpha) >= 1) {
+          sxyOut.textContent = 's_xy = —';
+          thetaOut.textContent = 'θ_xy = —';
+          return;
+        }
+        const sxy = cosAlpha / Math.sqrt(1 - cosAlpha * cosAlpha);
+        const deg = Math.atan(sxy) * (180 / Math.PI);
+        const signS = sxy >= 0 ? '+' : '';
+        const signD = deg >= 0 ? '+' : '';
+        sxyOut.textContent = 's_xy = ' + signS + sxy.toFixed(6);
+        thetaOut.textContent = 'θ_xy = ' + signD + deg.toFixed(3) + '°';
+      }
+
+      [acInput, bdInput, adInput].forEach(function (el) {
+        el.addEventListener('input', updateSkewPreview);
+      });
+
+      clearBtn.addEventListener('click', function () {
+        profileNameInput.value = '';
+        acInput.value = '';
+        bdInput.value = '';
+        adInput.value = '';
+        updateSkewPreview();
+      });
+
+      document.querySelectorAll('.copy-path-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const input = btn.parentElement.querySelector('.stl-path-input');
+          if (input && navigator.clipboard) {
+            navigator.clipboard.writeText(input.value).catch(function () {});
+          }
+          const label = btn.querySelector('span');
+          const orig = label.textContent;
+          label.textContent = 'Copied';
+          setTimeout(function () {
+            label.textContent = orig;
+          }, 1400);
+        });
+      });
+
+      const modelCards = document.querySelectorAll('.model-card');
+      modelCards.forEach(function (card) {
+        card.addEventListener('click', function () {
+          modelCards.forEach(function (c) {
+            c.setAttribute('aria-pressed', 'false');
+            c.classList.remove('border-2', 'border-surface-tint', 'bg-selected-card-bg');
+            c.classList.add('border', 'border-outline-variant', 'bg-surface');
+            c.querySelector('.selected-badge').classList.add('hidden');
+          });
+          card.setAttribute('aria-pressed', 'true');
+          card.classList.remove('border', 'border-outline-variant', 'bg-surface');
+          card.classList.add('border-2', 'border-surface-tint', 'bg-selected-card-bg');
+          card.querySelector('.selected-badge').classList.remove('hidden');
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SkewShift — Guide / How-To</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../design-systems/skewshift-light/tailwind.config.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    [hidden] { display: none !important; }
+    * { box-shadow: none !important; }
+    .alert-caution {
+      background-color: rgba(254, 154, 0, 0.12);
+      border: 1px solid rgba(225, 113, 0, 0.30);
+      border-left: 3px solid #e17100;
+    }
+    .alert-caution-header { color: #973c00; }
+    .alert-caution code {
+      background-color: rgba(225, 113, 0, 0.10);
+      border: 1px solid rgba(225, 113, 0, 0.25);
+      color: #78350f;
+      border-radius: 0.325rem;
+    }
+  </style>
+</head>
+<body class="bg-background text-on-background font-sans antialiased">
+  <div class="min-h-screen flex flex-col bg-background text-on-background">
+
+    <!-- Top Header Bar (identical shell to Calibrate & Models) -->
+    <header class="w-full bg-surface-container-low border-b border-outline-variant">
+      <div class="max-w-[960px] mx-auto px-5 py-3.5 flex items-center justify-between gap-4 flex-wrap">
+        <div class="flex items-center gap-3 min-w-0">
+          <!-- Exact SkewShift Light SVG Logo -->
+          <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 64 64" class="shrink-0" aria-hidden="true">
+            <polygon points="17.5,18.2 55.5,7.9 46.5,45.8 8.5,56.1" fill="#007ea7" fill-opacity="0.12"/>
+            <rect x="10.5" y="11.6" width="43" height="40.8" fill="#007ea7" fill-opacity="0.06"/>
+            <rect x="10.5" y="11.6" width="43" height="40.8" fill="none" stroke="#007ea7" stroke-width="3.0" stroke-linejoin="miter"/>
+            <polygon points="17.5,18.2 55.5,7.9 46.5,45.8 8.5,56.1" fill="none" stroke="#008767" stroke-width="2.7" stroke-linejoin="miter"/>
+          </svg>
+          <div class="min-w-0">
+            <h1 class="font-sans text-page-title text-on-surface" data-design-text-token="page-title">SkewShift</h1>
+            <p class="font-sans text-body-description text-on-surface-variant text-pretty" data-design-text-token="body-description">
+              In-slicer XY, XZ, and YZ axis skew calibration and arc-safe G-code compensation.
+            </p>
+          </div>
+        </div>
+
+        <span class="inline-flex items-center px-2.5 py-1 rounded-card border border-outline-variant bg-surface font-mono text-body-description text-on-surface-variant shrink-0" data-design-text-token="body-description">
+          orca.pages
+        </span>
+      </div>
+    </header>
+
+    <!-- Main Centered Container -->
+    <main class="w-full max-w-[960px] mx-auto px-5 py-5 flex flex-col gap-6 flex-1 min-w-0">
+
+      <!-- 4 Horizontal Tabs (shadcn/ui Tabs) -->
+      <nav aria-label="SkewShift sections" class="border-b border-outline-variant">
+        <div role="tablist" class="flex flex-wrap items-center gap-x-6 gap-y-1">
+          <button
+            type="button"
+            role="tab"
+            aria-selected="false"
+            class="pb-2.5 pt-1 border-b-2 border-transparent text-on-surface-variant hover:text-on-surface font-sans text-field-label whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            data-design-text-token="field-label"
+          >
+            Calibrate &amp; Models
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected="false"
+            class="pb-2.5 pt-1 border-b-2 border-transparent text-on-surface-variant hover:text-on-surface font-sans text-field-label whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            data-design-text-token="field-label"
+          >
+            Profiles
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected="false"
+            class="pb-2.5 pt-1 border-b-2 border-transparent text-on-surface-variant hover:text-on-surface font-sans text-field-label whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            data-design-text-token="field-label"
+          >
+            Firmware Commands
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected="true"
+            class="pb-2.5 pt-1 border-b-2 border-primary text-primary font-sans text-field-label whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            data-design-text-token="field-label"
+          >
+            Guide / How-To
+          </button>
+        </div>
+      </nav>
+
+      <!-- Full-Width Stack of shadcn/ui Accordion Cards -->
+      <div class="flex flex-col gap-3">
+
+        <!-- 1. Calibrating the XY Frame (EXPANDED) -->
+        <section id="calibrate-xy" class="rounded-card border border-outline-variant bg-surface overflow-hidden">
+          <button
+            type="button"
+            aria-expanded="true"
+            aria-controls="panel-calibrate-xy"
+            class="accordion-trigger w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left bg-surface hover:bg-surface-container-low transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <span class="font-sans text-section-heading text-on-surface" data-design-text-token="section-heading">
+              Calibrating the XY Frame
+            </span>
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="accordion-chevron text-on-surface-variant shrink-0 transition-transform" style="transform: rotate(180deg);" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+
+          <div id="panel-calibrate-xy" class="accordion-panel px-4 pb-4 pt-3 border-t border-outline-variant flex flex-col gap-3.5">
+            <ol class="list-decimal list-inside flex flex-col gap-2 font-sans text-body-description text-on-surface-variant text-pretty" data-design-text-token="body-description">
+              <li>
+                Place <code class="font-mono text-on-surface bg-surface-container px-1 py-0.5 rounded-control border border-outline-variant">calibration_xy_100mm.stl</code> flat on the build plate without rotating it, then slice and print with SkewShift disabled.
+              </li>
+              <li>
+                Mark origin corner <strong class="font-semibold text-on-surface">A</strong> (front-left) before removing the part from the bed.
+              </li>
+              <li>
+                Measure opposite diagonals <strong class="font-semibold text-on-surface">A–C</strong> and <strong class="font-semibold text-on-surface">B–D</strong> with calipers near mid-height to avoid first-layer elephant&rsquo;s foot.
+              </li>
+              <li>
+                Optional first-axis edge <strong class="font-semibold text-on-surface">A–D</strong> is only needed if X/Y legs differ in length &mdash; leaving it blank assumes equal legs: <code class="font-mono text-on-surface bg-surface-container px-1.5 py-0.5 rounded-control border border-outline-variant">AB = AD = &frac12;&radic;(AC&sup2; + BD&sup2;)</code>.
+              </li>
+            </ol>
+
+            <!-- Subtle Amber Note -->
+            <div role="note" class="alert-caution rounded-control px-3.5 py-2.5 flex items-start gap-2.5 text-warning-text">
+              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="alert-caution-header shrink-0 mt-0.5" aria-hidden="true">
+                <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>
+                <path d="M12 9v4"/>
+                <path d="M12 17h.01"/>
+              </svg>
+              <p class="font-sans text-body-description text-warning-text text-pretty" data-design-text-token="body-description">
+                Swapping <code>AC</code> and <code>BD</code> inverts the skew sign, doubling the error instead of correcting it. Always verify corner <code>A</code> before measuring.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. Calibrating XZ / YZ Guides (collapsed) -->
+        <section id="calibrate-xz-yz" class="rounded-card border border-outline-variant bg-surface overflow-hidden">
+          <button
+            type="button"
+            aria-expanded="false"
+            aria-controls="panel-calibrate-xz-yz"
+            class="accordion-trigger w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left bg-surface hover:bg-surface-container-low transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <span class="font-sans text-section-heading text-on-surface" data-design-text-token="section-heading">
+              Calibrating XZ / YZ Guides
+            </span>
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="accordion-chevron text-on-surface-variant shrink-0 transition-transform" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+
+          <div id="panel-calibrate-xz-yz" class="accordion-panel hidden px-4 pb-4 pt-3 border-t border-outline-variant">
+            <p class="font-sans text-body-description text-on-surface-variant text-pretty" data-design-text-token="body-description">
+              Import <code class="font-mono text-on-surface bg-surface-container px-1 py-0.5 rounded-control border border-outline-variant">calibration_xz_100mm.stl</code> and <code class="font-mono text-on-surface bg-surface-container px-1 py-0.5 rounded-control border border-outline-variant">calibration_yz_100mm.stl</code> upright along their respective gantry planes without rotating, mark origin corner <strong class="font-semibold text-on-surface">A</strong> (bottom-left), and measure diagonals <strong class="font-semibold text-on-surface">A–C</strong> and <strong class="font-semibold text-on-surface">B–D</strong>.
+            </p>
+          </div>
+        </section>
+
+        <!-- 3. Full 3-Plane Calibration (collapsed) -->
+        <section id="calibrate-3plane" class="rounded-card border border-outline-variant bg-surface overflow-hidden">
+          <button
+            type="button"
+            aria-expanded="false"
+            aria-controls="panel-calibrate-3plane"
+            class="accordion-trigger w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left bg-surface hover:bg-surface-container-low transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <span class="font-sans text-section-heading text-on-surface" data-design-text-token="section-heading">
+              Full 3-Plane Calibration
+            </span>
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="accordion-chevron text-on-surface-variant shrink-0 transition-transform" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+
+          <div id="panel-calibrate-3plane" class="accordion-panel hidden px-4 pb-4 pt-3 border-t border-outline-variant">
+            <p class="font-sans text-body-description text-on-surface-variant text-pretty" data-design-text-token="body-description">
+              Print all three single-plane STLs (or an external 3-plane calibration block) in one uncompensated job, then enter <strong class="font-semibold text-on-surface">XY</strong>, <strong class="font-semibold text-on-surface">XZ</strong>, and <strong class="font-semibold text-on-surface">YZ</strong> measurements into a single profile so SkewShift applies combined 3D shear compensation.
+            </p>
+          </div>
+        </section>
+
+        <!-- 4. Profile CRUD & Collision Rules (collapsed) -->
+        <section id="profile-crud" class="rounded-card border border-outline-variant bg-surface overflow-hidden">
+          <button
+            type="button"
+            aria-expanded="false"
+            aria-controls="panel-profile-crud"
+            class="accordion-trigger w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left bg-surface hover:bg-surface-container-low transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <span class="font-sans text-section-heading text-on-surface" data-design-text-token="section-heading">
+              Profile CRUD &amp; Collision Rules
+            </span>
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="accordion-chevron text-on-surface-variant shrink-0 transition-transform" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+
+          <div id="panel-profile-crud" class="accordion-panel hidden px-4 pb-4 pt-3 border-t border-outline-variant">
+            <p class="font-sans text-body-description text-on-surface-variant text-pretty" data-design-text-token="body-description">
+              <strong class="font-semibold text-on-surface">Save Changes (Overwrite)</strong> updates the active profile in place, while <strong class="font-semibold text-on-surface">Save as New Copy</strong> appends <code class="font-mono text-on-surface bg-surface-container px-1 py-0.5 rounded-control border border-outline-variant">(Copy)</code> or <code class="font-mono text-on-surface bg-surface-container px-1 py-0.5 rounded-control border border-outline-variant">(Copy 2)</code> on name collisions. Profile names are unique case-insensitively, deletions require confirmation, and unsaved edits trigger a dirty-state guard before switching.
+            </p>
+          </div>
+        </section>
+
+        <!-- 5. Enabling SkewShift in Process Presets (collapsed) -->
+        <section id="slicing-pipeline" class="rounded-card border border-outline-variant bg-surface overflow-hidden">
+          <button
+            type="button"
+            aria-expanded="false"
+            aria-controls="panel-slicing-pipeline"
+            class="accordion-trigger w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left bg-surface hover:bg-surface-container-low transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <span class="font-sans text-section-heading text-on-surface" data-design-text-token="section-heading">
+              Enabling SkewShift in Process Presets (<code class="font-mono">slicing_pipeline_plugin</code>)
+            </span>
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="accordion-chevron text-on-surface-variant shrink-0 transition-transform" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+
+          <div id="panel-slicing-pipeline" class="accordion-panel hidden px-4 pb-4 pt-3 border-t border-outline-variant">
+            <p class="font-sans text-body-description text-on-surface-variant text-pretty" data-design-text-token="body-description">
+              Enable <strong class="font-semibold text-on-surface">SkewShift Post-Processor</strong> under <code class="font-mono text-on-surface bg-surface-container px-1 py-0.5 rounded-control border border-outline-variant">slicing_pipeline_plugin</code> in your OrcaSlicer process preset (older documentation referred to this setting as <code class="font-mono text-on-surface bg-surface-container px-1 py-0.5 rounded-control border border-outline-variant">post_process_plugin</code>). Presets inherit the Global default profile unless explicitly overridden per preset.
+            </p>
+          </div>
+        </section>
+
+        <!-- 6. Avoiding Double Compensation (collapsed) -->
+        <section id="avoid-double-comp" class="rounded-card border border-outline-variant bg-surface overflow-hidden">
+          <button
+            type="button"
+            aria-expanded="false"
+            aria-controls="panel-avoid-double-comp"
+            class="accordion-trigger w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left bg-surface hover:bg-surface-container-low transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <span class="font-sans text-section-heading text-on-surface" data-design-text-token="section-heading">
+              Avoiding Double Compensation
+            </span>
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="accordion-chevron text-on-surface-variant shrink-0 transition-transform" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+
+          <div id="panel-avoid-double-comp" class="accordion-panel hidden px-4 pb-4 pt-3 border-t border-outline-variant">
+            <p class="font-sans text-body-description text-on-surface-variant text-pretty" data-design-text-token="body-description">
+              Never combine SkewShift G-code compensation with active firmware skew commands (<code class="font-mono text-on-surface bg-surface-container px-1 py-0.5 rounded-control border border-outline-variant">SET_SKEW</code>, <code class="font-mono text-on-surface bg-surface-container px-1 py-0.5 rounded-control border border-outline-variant">M852</code>, <code class="font-mono text-on-surface bg-surface-container px-1 py-0.5 rounded-control border border-outline-variant">M556</code>, <code class="font-mono text-on-surface bg-surface-container px-1 py-0.5 rounded-control border border-outline-variant">M1005</code>). Use either in-slicer SkewShift post-processing or printer firmware skew correction, not both.
+            </p>
+          </div>
+        </section>
+
+        <!-- 7. Official Vendor Documentation (EXPANDED) -->
+        <section id="vendor-docs" class="rounded-card border border-outline-variant bg-surface overflow-hidden">
+          <button
+            type="button"
+            aria-expanded="true"
+            aria-controls="panel-vendor-docs"
+            class="accordion-trigger w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left bg-surface hover:bg-surface-container-low transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <span class="font-sans text-section-heading text-on-surface" data-design-text-token="section-heading">
+              Official Vendor Documentation
+            </span>
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="accordion-chevron text-on-surface-variant shrink-0 transition-transform" style="transform: rotate(180deg);" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+
+          <div id="panel-vendor-docs" class="accordion-panel px-4 pb-4 pt-3 border-t border-outline-variant flex flex-col gap-3">
+            <!-- Row 1: Klipper -->
+            <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+              <span class="font-sans text-field-label text-on-surface sm:w-36 shrink-0" data-design-text-token="field-label">Klipper</span>
+              <input
+                type="text"
+                readonly
+                aria-label="Klipper documentation URL"
+                value="https://www.klipper3d.org/Skew_Correction.html"
+                class="copy-url-input w-full min-w-0 flex-1 px-3 py-1.5 rounded-control border border-outline bg-surface-container-low font-mono text-mono-value text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus:border-primary"
+                data-design-text-token="mono-value"
+              >
+              <button
+                type="button"
+                class="copy-url-btn inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-control bg-secondary border border-outline text-on-secondary hover:bg-surface-dim font-sans text-field-label whitespace-nowrap shrink-0 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                data-design-text-token="field-label"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+                </svg>
+                <span>Copy URL</span>
+              </button>
+            </div>
+
+            <!-- Row 2: RepRapFirmware -->
+            <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+              <span class="font-sans text-field-label text-on-surface sm:w-36 shrink-0" data-design-text-token="field-label">RepRapFirmware</span>
+              <input
+                type="text"
+                readonly
+                aria-label="RepRapFirmware documentation URL"
+                value="https://docs.duet3d.com/User_manual/Reference/Gcodes#m556-axis-compensation"
+                class="copy-url-input w-full min-w-0 flex-1 px-3 py-1.5 rounded-control border border-outline bg-surface-container-low font-mono text-mono-value text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus:border-primary"
+                data-design-text-token="mono-value"
+              >
+              <button
+                type="button"
+                class="copy-url-btn inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-control bg-secondary border border-outline text-on-secondary hover:bg-surface-dim font-sans text-field-label whitespace-nowrap shrink-0 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                data-design-text-token="field-label"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+                </svg>
+                <span>Copy URL</span>
+              </button>
+            </div>
+
+            <!-- Row 3: Marlin -->
+            <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+              <span class="font-sans text-field-label text-on-surface sm:w-36 shrink-0" data-design-text-token="field-label">Marlin</span>
+              <input
+                type="text"
+                readonly
+                aria-label="Marlin documentation URL"
+                value="https://marlinfw.org/docs/gcode/M852.html"
+                class="copy-url-input w-full min-w-0 flex-1 px-3 py-1.5 rounded-control border border-outline bg-surface-container-low font-mono text-mono-value text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus:border-primary"
+                data-design-text-token="mono-value"
+              >
+              <button
+                type="button"
+                class="copy-url-btn inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-control bg-secondary border border-outline text-on-secondary hover:bg-surface-dim font-sans text-field-label whitespace-nowrap shrink-0 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                data-design-text-token="field-label"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+                </svg>
+                <span>Copy URL</span>
+              </button>
+            </div>
+
+            <!-- Row 4: Bambu Lab -->
+            <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+              <span class="font-sans text-field-label text-on-surface sm:w-36 shrink-0" data-design-text-token="field-label">Bambu Lab</span>
+              <input
+                type="text"
+                readonly
+                aria-label="Bambu Lab documentation URL"
+                value="https://wiki.bambulab.com/en/general/printer-calibration"
+                class="copy-url-input w-full min-w-0 flex-1 px-3 py-1.5 rounded-control border border-outline bg-surface-container-low font-mono text-mono-value text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus:border-primary"
+                data-design-text-token="mono-value"
+              >
+              <button
+                type="button"
+                class="copy-url-btn inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-control bg-secondary border border-outline text-on-secondary hover:bg-surface-dim font-sans text-field-label whitespace-nowrap shrink-0 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                data-design-text-token="field-label"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+                </svg>
+                <span>Copy URL</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+      </div>
+
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      document.querySelectorAll('.accordion-trigger').forEach(function (trigger) {
+        trigger.addEventListener('click', function () {
+          const isExpanded = trigger.getAttribute('aria-expanded') === 'true';
+          const panel = document.getElementById(trigger.getAttribute('aria-controls'));
+          const chevron = trigger.querySelector('.accordion-chevron');
+          trigger.setAttribute('aria-expanded', String(!isExpanded));
+          if (panel) panel.classList.toggle('hidden', isExpanded);
+          if (chevron) chevron.style.transform = isExpanded ? 'rotate(0deg)' : 'rotate(180deg)';
+        });
+      });
+
+      document.querySelectorAll('.copy-url-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const input = btn.parentElement.querySelector('.copy-url-input');
+          if (input && navigator.clipboard) {
+            navigator.clipboard.writeText(input.value).catch(function () {});
+          }
+          const span = btn.querySelector('span');
+          const orig = span.textContent;
+          span.textContent = 'Copied';
+          setTimeout(function () {
+            span.textContent = orig;
+          }, 1400);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
