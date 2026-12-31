@@ -149,24 +149,45 @@ def render_config_ui_html(
     profiles_map: dict[str, dict[str, Any]] | None = None,
     allow_firmware_skew_coexistence: bool = False,
 ) -> str:
-    """Build the self-contained HTML config dialog for `SkewShiftPipeline`.
+    """Build the self-contained HTML config dialog for `SkewShiftPipeline`."""
+    profiles_snapshot: dict[str, dict[str, Any]] = {}
+    for name in profile_names:
+        entry = profiles_map.get(name) if profiles_map is not None else None
+        raw_factors = entry.get("factors") if isinstance(entry, dict) else None
+        if isinstance(raw_factors, dict):
+            profiles_snapshot[name] = {
+                "factors": {
+                    "s_xy": float(raw_factors["s_xy"]),
+                    "s_xz": float(raw_factors["s_xz"]),
+                    "s_yz": float(raw_factors["s_yz"]),
+                },
+                "updated_at": str(entry.get("updated_at", "")) if isinstance(entry, dict) else "",
+            }
+        else:
+            profiles_snapshot[name] = _default_profile_summary()
 
-    Optional keyword arguments (`profiles_map`, `allow_firmware_skew_coexistence`)
-    preserve backward compatibility with the vanilla template until the React/shadcn
-    config UI cutover replaces the template payload format.
-    """
-    _ = allow_firmware_skew_coexistence
-    if profiles_map is not None:
-        _ = {name: profiles_map.get(name, _default_profile_summary()) for name in profile_names}
     payload = _safe_json_for_script(
         {
-            "profiles": list(profile_names),
+            "profiles": profiles_snapshot,
+            "allow_firmware_skew_coexistence": bool(allow_firmware_skew_coexistence),
             "error": error_message,
         }
     )
-    template = (
-        resources.files("skewshift").joinpath("ui", "config.html").read_text(encoding="utf-8")
-    )
+    try:
+        template = (
+            resources.files("skewshift").joinpath("ui", "config.html").read_text(encoding="utf-8")
+        )
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(
+            "Compiled UI bundle 'skewshift/ui/config.html' is missing. "
+            "Run `python scripts/dev.py ui-build` to compile the UI bundles."
+        ) from exc
+
+    if _CONFIG_UI_PLACEHOLDER not in template:
+        raise RuntimeError(
+            f"Compiled UI bundle 'skewshift/ui/config.html' is missing required placeholder "
+            f"{_CONFIG_UI_PLACEHOLDER!r}."
+        )
     return template.replace(_CONFIG_UI_PLACEHOLDER, payload, 1)
 
 
@@ -185,10 +206,17 @@ class SkewShiftPipeline(_SlicingPipelineBase):
     def get_config_ui(self) -> str:
         try:
             storage_dir = Path(orca.host.plugin.storage())
-            names = ProfileStore(storage_dir).list_profile_names()
-            return render_config_ui_html(names)
+            store_data = ProfileStore(storage_dir).load()
         except (ProfileStoreError, RuntimeError, OSError) as exc:
             return render_config_ui_html([], error_message=str(exc))
+
+        return render_config_ui_html(
+            sorted(store_data["profiles"]),
+            profiles_map=store_data["profiles"],
+            allow_firmware_skew_coexistence=bool(
+                store_data["global_settings"]["allow_firmware_skew_coexistence"]
+            ),
+        )
 
     def _recoverable_error(self, message: str) -> Any:
         return orca.ExecutionResult.failure(orca.PluginResult.RecoverableError, message)

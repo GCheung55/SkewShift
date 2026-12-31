@@ -115,6 +115,7 @@ def test_build_preview_html_forwards_profiles_map_and_coexistence(
         captured["allow_firmware_skew_coexistence"] = allow_firmware_skew_coexistence
         return '<html lang="en"><head><style>.orig{}</style></head><body></body></html>'
 
+    monkeypatch.setattr(preview_ui, "_ensure_compiled_ui", lambda *_a, **_kw: None)
     monkeypatch.setattr(preview_ui, "render_config_ui_html", fake_render)
 
     store = preview_ui.default_demo_store()
@@ -176,6 +177,7 @@ def test_build_preview_html_theme_override_and_validation(
         assert html.index('<style id="preview-theme-override">') < html.index("</head>")
         assert f'const configuredTheme = "{theme}";' in html
 
+    monkeypatch.setattr(preview_ui, "_ensure_compiled_ui", lambda *_a, **_kw: None)
     monkeypatch.setattr(
         preview_ui,
         "render_config_ui_html",
@@ -242,8 +244,12 @@ def test_config_mock_bridge_coalesces_back_to_back_notifications() -> None:
         read_only=False,
         has_preset_override=False,
     )
-    scripts = re.findall(r"<script>([\s\S]*?)</script>", html)
-    bridge_js = next(s for s in scripts if "window.orca" in s and "restoreDefaults" in s)
+    match = re.search(
+        r'<script id="skewshift-preview-bridge">([\s\S]*?)</script>',
+        html,
+    )
+    assert match is not None
+    bridge_js = match.group(1)
     harness = f"""
 const window = {{ matchMedia: () => ({{ matches: false }}) }};
 {bridge_js}
@@ -319,49 +325,133 @@ def test_main_cli_scope_read_only_and_preset_override_flags(
     assert preview_ui.main(["--view", "config", "--scope", "bad", "--no-open"]) == 2
 
 
+def test_ensure_compiled_ui_behavior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+    import sys
+
+    calls: list[tuple[list[str], Path | None, bool]] = []
+
+    def fake_run(
+        cmd: list[str], *, cwd: Path | None = None, check: bool = False
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append((cmd, cwd, check))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(preview_ui.subprocess, "run", fake_run)
+
+    # Missing HTML + missing node_modules -> skip.
+    preview_ui._ensure_compiled_ui(tmp_path)
+    assert calls == []
+
+    # Missing HTML + present node_modules + missing npm -> FileNotFoundError.
+    (tmp_path / "ui" / "node_modules").mkdir(parents=True)
+    monkeypatch.setattr(preview_ui.shutil, "which", lambda _name: None)
+    with pytest.raises(FileNotFoundError, match=r"Node\.js 22\+"):
+        preview_ui._ensure_compiled_ui(tmp_path)
+
+    # Missing HTML + present node_modules + POSIX npm -> builds.
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(
+        preview_ui.shutil, "which", lambda name: "/usr/bin/npm" if name == "npm" else None
+    )
+    preview_ui._ensure_compiled_ui(tmp_path)
+    assert calls == [(["/usr/bin/npm", "--prefix", "ui", "run", "build"], tmp_path, True)]
+
+    # Windows prefers npm.cmd.
+    calls.clear()
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(
+        preview_ui.shutil,
+        "which",
+        lambda name: "C:\\nodejs\\npm.cmd" if name == "npm.cmd" else None,
+    )
+    preview_ui._ensure_compiled_ui(tmp_path)
+    assert calls == [(["C:\\nodejs\\npm.cmd", "--prefix", "ui", "run", "build"], tmp_path, True)]
+
+    # Both HTML present -> skip even with node_modules present.
+    ui_dir = tmp_path / "src" / "skewshift" / "ui"
+    ui_dir.mkdir(parents=True)
+    (ui_dir / "page.html").write_text("<html></html>\n", encoding="utf-8")
+    (ui_dir / "config.html").write_text("<html></html>\n", encoding="utf-8")
+    calls.clear()
+    preview_ui._ensure_compiled_ui(tmp_path)
+    assert calls == []
+
+
 @pytest.mark.ui
 def test_preview_page_save_profile_computes_diagonal_and_angle_factors() -> None:
     sync_api = pytest.importorskip(
         "playwright.sync_api",
         reason="Install optional [ui] dependency to run browser tests",
     )
+    preview_url = "https://skewshift.local/preview.html"
     html = preview_ui.build_preview_html(view="page", theme="dark")
+
+    def select_input_mode(page: Any, option_label: str) -> None:
+        page.locator("#profiles-input-mode").click()
+        content = page.locator('[data-slot="select-content"]')
+        content.wait_for(state="visible")
+        content.get_by_role("option", name=option_label, exact=True).click()
+        content.wait_for(state="hidden")
+
     with sync_api.sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         try:
             page = browser.new_page()
+            page_errors: list[str] = []
+            console_errors: list[str] = []
+            page.on("pageerror", lambda err: page_errors.append(str(err)))
+            page.on(
+                "console",
+                lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
+            )
             page.route(
-                "https://skewshift.local/preview.html",
-                lambda route: route.fulfill(
-                    status=200,
-                    content_type="text/html; charset=utf-8",
-                    body=html,
+                "**/*",
+                lambda route: (
+                    route.fulfill(
+                        status=200,
+                        content_type="text/html; charset=utf-8",
+                        body=html,
+                    )
+                    if route.request.url == preview_url
+                    else route.abort()
                 ),
             )
-            page.goto("https://skewshift.local/preview.html", wait_until="domcontentloaded")
-            page.wait_for_selector('#profileList button:has-text("X1C-Demo")')
+            page.goto(preview_url, wait_until="domcontentloaded")
+            page.get_by_role("tab", name="Profiles").click()
+            page.locator('[role="option"][data-profile-name="X1C-Demo"]').wait_for()
 
             # Save a diagonal profile and verify tangent factor is computed (not 0).
-            page.click("#newProfileBtn")
-            page.fill("#profileNameInput", "Diag-Calc")
-            page.fill("#plane-xy-ac", "141.52")
-            page.fill("#plane-xy-bd", "141.30")
-            page.fill("#plane-xy-ad", "100.01")
-            page.click("#saveProfileBtn")
-            page.wait_for_selector('#profileList button:has-text("Diag-Calc")')
-            page.click("#modeTangent")
-            xy_tangent = float(page.locator("#plane-xy-tangent").input_value())
+            page.get_by_role("button", name="+ New Profile").click()
+            page.fill("#profiles-name", "Diag-Calc")
+            page.fill("#profiles-xy-ac", "141.52")
+            page.fill("#profiles-xy-bd", "141.30")
+            page.fill("#profiles-xy-ad", "100.01")
+            page.get_by_role("button", name="Save Changes (Overwrite)").click()
+            page.locator(
+                '[role="option"][data-profile-name="Diag-Calc"][aria-selected="true"]'
+            ).wait_for()
+            select_input_mode(page, "Tangent")
+            xy_tangent = float(page.locator("#profiles-xy-tangent").input_value())
             assert xy_tangent == pytest.approx(0.001556, abs=1e-5)
 
+            # Switching input mode dirties the draft; confirm discard to create next profile.
+            page.get_by_role("button", name="+ New Profile").click()
+            page.get_by_role("alertdialog").get_by_role("button", name="Discard Changes").click()
+
             # Save an angle profile and verify tangent factor is computed.
-            page.click("#newProfileBtn")
-            page.fill("#profileNameInput", "Angle-Calc")
-            page.click("#modeAngle")
-            page.fill("#plane-xy-angle", "0.25")
-            page.click("#saveProfileBtn")
-            page.wait_for_selector('#profileList button:has-text("Angle-Calc")')
-            page.click("#modeTangent")
-            angle_tangent = float(page.locator("#plane-xy-tangent").input_value())
+            page.fill("#profiles-name", "Angle-Calc")
+            select_input_mode(page, "Angle")
+            page.fill("#profiles-xy-angle", "0.25")
+            page.get_by_role("button", name="Save Changes (Overwrite)").click()
+            page.locator(
+                '[role="option"][data-profile-name="Angle-Calc"][aria-selected="true"]'
+            ).wait_for()
+            select_input_mode(page, "Tangent")
+            angle_tangent = float(page.locator("#profiles-xy-tangent").input_value())
             assert angle_tangent == pytest.approx(0.004363, abs=1e-5)
+
+            assert page_errors == [], f"Unexpected pageerror(s): {page_errors}"
+            assert console_errors == [], f"Unexpected console error(s): {console_errors}"
         finally:
             browser.close()

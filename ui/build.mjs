@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const uiDir = path.dirname(fileURLToPath(import.meta.url));
-const distDir = path.join(uiDir, "dist");
+const distDir = path.resolve(uiDir, "..", "src", "skewshift", "ui");
 const viteBin = path.join(uiDir, "node_modules", "vite", "bin", "vite.js");
 const CONFIG_PLACEHOLDER = "__SKEWSHIFT_INITIAL_CONFIG__";
 const TARGETS = ["page", "config"];

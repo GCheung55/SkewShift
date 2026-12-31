@@ -115,6 +115,18 @@ def ui_test(*, repo_root: Path = REPO_ROOT) -> None:
     subprocess.run([resolve_npm(), "--prefix", "ui", "run", "test"], cwd=repo_root, check=True)
 
 
+def _ensure_compiled_ui(repo_root: Path) -> None:
+    """Compile UI bundles when missing and `ui/node_modules` is available."""
+    required = (
+        repo_root / "src" / "skewshift" / "ui" / "page.html",
+        repo_root / "src" / "skewshift" / "ui" / "config.html",
+    )
+    if all(p.is_file() for p in required):
+        return
+    if (repo_root / "ui" / "node_modules").is_dir():
+        ui_build(repo_root=repo_root)
+
+
 def ui_check(*, repo_root: Path = REPO_ROOT) -> None:
     """Run all UI quality gates sequentially, stopping on the first failure."""
     npm = resolve_npm()
@@ -287,7 +299,8 @@ def verify_wheel(
             "import skewshift; "
             "from skewshift.skew_pipeline import render_config_ui_html; "
             f"assert skewshift.__version__ == {expected_version!r}; "
-            "assert 'profileSelect' in render_config_ui_html(['Demo']); "
+            "rendered = render_config_ui_html(['Demo']); "
+            "assert 'skewshift-initial-config' in rendered and 'Demo' in rendered; "
             "assert resources.files('skewshift').joinpath('ui', 'config.html').is_file(); "
             "assert resources.files('skewshift').joinpath('ui', 'page.html').is_file(); "
             "print(skewshift.__version__)"
@@ -453,6 +466,7 @@ def _line_has_arc_command(line: str) -> bool:
 
 def run_tests(*, repo_root: Path = REPO_ROOT) -> None:
     """Run unit tests and a standalone G-code processor smoke check."""
+    _ensure_compiled_ui(repo_root)
     py = resolve_python(repo_root)
     env = _src_pythonpath_env(repo_root)
     subprocess.run(

@@ -1,6 +1,6 @@
 [build-system]
-requires = ["setuptools>=77"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
 
 [project]
 name = "SkewShift"
@@ -32,6 +32,8 @@ dev = [
   "pytest-cov>=5.0",
   "ruff>=0.8",
   "mypy>=1.14",
+  "hatchling>=1.27",
+  "build>=1.2",
 ]
 ui = [
   "playwright>=1.50",
@@ -46,15 +48,17 @@ Repository = "https://github.com/GCheung55/SkewShift"
 Issues = "https://github.com/GCheung55/SkewShift/issues"
 Changelog = "https://github.com/GCheung55/SkewShift/blob/main/CHANGELOG.md"
 
-[tool.setuptools.dynamic]
-version = {attr = "skewshift._version.__version__"}
+[tool.hatch.version]
+path = "src/skewshift/_version.py"
 
-[tool.setuptools.packages.find]
-where = ["src"]
-include = ["skewshift*"]
+[tool.hatch.build.hooks.custom]
 
-[tool.setuptools.package-data]
-skewshift = ["py.typed", "ui/*.html", "assets/*.stl"]
+[tool.hatch.build.targets.wheel]
+packages = ["src/skewshift"]
+artifacts = [
+  "src/skewshift/ui/page.html",
+  "src/skewshift/ui/config.html",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

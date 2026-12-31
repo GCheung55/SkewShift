@@ -92,33 +92,99 @@ def test_parse_printable_area_corner_center_and_invalid_formats() -> None:
             parse_printable_area(bad)
 
 
+def _extract_initial_config(html: str) -> dict[str, object]:
+    match = re.search(
+        r'<script type="application/json" id="skewshift-initial-config">(.*?)</script>',
+        html,
+        re.DOTALL,
+    )
+    assert match is not None, "Missing skewshift-initial-config JSON script tag"
+    decoded = json.loads(match.group(1))
+    assert isinstance(decoded, dict)
+    return decoded
+
+
 def test_get_config_ui_escapes_names_and_handles_corrupt_store(tmp_path: Path) -> None:
-    _seed_profile(tmp_path, 'Printer"</script><script>alert(1)</script>')
-    _seed_profile(tmp_path, "Alpha")
+    xss_name = 'Printer"</script><script>alert(1)</script>'
+    _seed_profile(tmp_path, xss_name, s_xy=0.003, allow_firmware_skew_coexistence=True)
+    _seed_profile(tmp_path, "Alpha", s_xy=0.001, allow_firmware_skew_coexistence=True)
 
     with install_orca_stub(tmp_path) as stub:
         cap = stub.get_capability(PIPELINE_NAME)
         html = cap.get_config_ui()
 
-        assert "innerHTML" not in html
         assert "</script><script>" not in html
         assert "\\u003c/script\\u003e" in html
-        assert "window.orca.getConfig" in html
-        assert "window.orca.saveConfig" in html
-        assert 'selectEl.addEventListener("change", saveSelection)' not in html
-        assert 'saveBtn.addEventListener("click", saveSelection)' in html
-        assert "Unsaved changes" in html
         assert "var(--orca-" in html
+
+        snapshot = _extract_initial_config(html)
+        assert snapshot["error"] is None
+        assert snapshot["allow_firmware_skew_coexistence"] is True
+        profiles = snapshot["profiles"]
+        assert isinstance(profiles, dict)
+        assert list(profiles.keys()) == ["Alpha", xss_name]
+        assert profiles["Alpha"]["factors"] == {"s_xy": 0.001, "s_xz": 0.0, "s_yz": 0.0}
+        assert isinstance(profiles["Alpha"]["updated_at"], str)
+        assert profiles[xss_name]["factors"] == {"s_xy": 0.003, "s_xz": 0.0, "s_yz": 0.0}
 
         # Corrupt store yields inline error payload cleanly instead of crashing UI.
         (tmp_path / PROFILES_FILENAME).write_text("{corrupt", encoding="utf-8")
         err_html = cap.get_config_ui()
-        assert "Corrupt JSON" in err_html
-        assert '"profiles": []' in err_html
+        err_snapshot = _extract_initial_config(err_html)
+        assert "Corrupt JSON" in str(err_snapshot["error"])
+        assert err_snapshot["profiles"] == {}
+        assert err_snapshot["allow_firmware_skew_coexistence"] is False
 
     # Direct helper check matches as well.
     direct = render_config_ui_html(["One"], error_message="Test <warn>")
     assert "\\u003cwarn\\u003e" in direct
+    direct_snapshot = _extract_initial_config(direct)
+    assert direct_snapshot == {
+        "profiles": {
+            "One": {
+                "factors": {"s_xy": 0.0, "s_xz": 0.0, "s_yz": 0.0},
+                "updated_at": "",
+            }
+        },
+        "allow_firmware_skew_coexistence": False,
+        "error": "Test <warn>",
+    }
+
+
+def test_config_ui_missing_bundle_and_placeholder_raise(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import skewshift.skew_pipeline as skew_pipeline_mod
+
+    class _FakeTemplate:
+        def __init__(self, text: str | None) -> None:
+            self._text = text
+
+        def joinpath(self, *_parts: str) -> _FakeTemplate:
+            return self
+
+        def read_text(self, *, encoding: str = "utf-8") -> str:
+            if self._text is None:
+                raise FileNotFoundError("no such file")
+            return self._text
+
+    monkeypatch.setattr(skew_pipeline_mod.resources, "files", lambda _pkg: _FakeTemplate(None))
+    with pytest.raises(FileNotFoundError, match=r"python scripts/dev\.py ui-build"):
+        render_config_ui_html(["Demo"])
+
+    # get_config_ui() must propagate missing config.html instead of swallowing it.
+    with install_orca_stub(tmp_path) as stub:
+        cap = stub.get_capability(PIPELINE_NAME)
+        with pytest.raises(FileNotFoundError, match=r"python scripts/dev\.py ui-build"):
+            cap.get_config_ui()
+
+    monkeypatch.setattr(
+        skew_pipeline_mod.resources,
+        "files",
+        lambda _pkg: _FakeTemplate("<html><body>no placeholder</body></html>"),
+    )
+    with pytest.raises(RuntimeError, match="__SKEWSHIFT_INITIAL_CONFIG__"):
+        render_config_ui_html(["Demo"])
 
 
 def test_skip_gates_and_missing_or_corrupt_profile_errors(tmp_path: Path) -> None:

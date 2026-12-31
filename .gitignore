@@ -231,5 +231,7 @@ __marimo__/
 ui/node_modules/
 ui/dist/
 ui/coverage/
+src/skewshift/ui/page.html
+src/skewshift/ui/config.html
 
 

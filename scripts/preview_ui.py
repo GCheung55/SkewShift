@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import webbrowser
@@ -140,7 +142,7 @@ def _build_mock_bridge_script(
             }
         )
         theme_json = _safe_json_for_script(theme if theme in ("light", "dark") else None)
-        return f"""<script>
+        return f"""<script id="skewshift-preview-bridge">
 (() => {{
   let configState = {{ profile: {selected_json} }};
   const contextState = {context_json};
@@ -263,9 +265,9 @@ def _build_mock_bridge_script(
   function syncState() {{
     emit({{
       type: "state_sync",
-      global_settings: store.global_settings,
-      profiles: store.profiles,
-      stl_paths: stlPaths,
+      global_settings: {{ ...store.global_settings }},
+      profiles: {{ ...store.profiles }},
+      stl_paths: stlPaths ? {{ ...stlPaths }} : null,
     }});
   }}
 
@@ -329,6 +331,31 @@ def _build_mock_bridge_script(
 """
 
 
+def _ensure_compiled_ui(repo_root: Path = REPO_ROOT) -> None:
+    """Compile UI bundles when missing and `ui/node_modules` is available."""
+    required = (
+        repo_root / "src" / "skewshift" / "ui" / "page.html",
+        repo_root / "src" / "skewshift" / "ui" / "config.html",
+    )
+    if all(p.is_file() for p in required):
+        return
+    if not (repo_root / "ui" / "node_modules").is_dir():
+        return
+
+    candidates = ("npm.cmd", "npm") if sys.platform == "win32" else ("npm",)
+    npm: str | None = None
+    for name in candidates:
+        found = shutil.which(name)
+        if found is not None:
+            npm = found
+            break
+    if npm is None:
+        raise FileNotFoundError(
+            "npm executable not found on PATH; install Node.js 22+ to build UI bundles."
+        )
+    subprocess.run([npm, "--prefix", "ui", "run", "build"], cwd=repo_root, check=True)
+
+
 def build_preview_html(
     *,
     view: str = "page",
@@ -342,6 +369,8 @@ def build_preview_html(
     """Render SkewShift's config dialog or calibration tab with an offline mock bridge."""
     if scope not in ("global", "preset"):
         raise ValueError(f"Unsupported --scope value: {scope!r}")
+
+    _ensure_compiled_ui()
 
     active_store = store_data if store_data is not None else default_demo_store()
     profiles = active_store.get("profiles", {})

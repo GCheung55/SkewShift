@@ -3,14 +3,132 @@
 from __future__ import annotations
 
 import math
+import re
 import struct
+from html.parser import HTMLParser
 from importlib import resources
 from pathlib import Path
+
+import pytest
 
 from skewshift.calibration_page import CALIBRATION_STL_FILES, PAGE_NAME
 from skewshift.profile_store import PROFILES_FILENAME, ProfileStore
 from skewshift.skew_pipeline import PIPELINE_NAME
 from tests.fakes.orca_stub import install_orca_stub
+
+_MAX_BUNDLE_BYTES = 512 * 1024
+_URL_ATTRS = frozenset({"src", "href", "srcset", "action", "formaction", "poster", "data"})
+_EXTERNAL_SCHEME_RE = re.compile(r"^\s*(?:https?:|wss?:|//)", re.IGNORECASE)
+_CSS_URL_RE = re.compile(r"url\s*\(\s*(['\"]?)(.*?)\1\s*\)", re.IGNORECASE | re.DOTALL)
+_CSS_IMPORT_RE = re.compile(r"@import\s+(?:url\s*\()?\s*(['\"]?)(.*?)\1", re.IGNORECASE)
+_FORBIDDEN_SCRIPT_PATTERNS = (
+    ("window.confirm", re.compile(r"\bwindow\.confirm\b")),
+    ("window.alert", re.compile(r"\bwindow\.alert\b")),
+    ("history.pushState", re.compile(r"\bhistory\.pushState\b")),
+    ("history.replaceState", re.compile(r"\bhistory\.replaceState\b")),
+    (
+        "popstate listener",
+        re.compile(r"addEventListener\s*\(\s*['\"`]popstate['\"`]|\bonpopstate\b"),
+    ),
+    ("sendBeacon", re.compile(r"\bsendBeacon\b")),
+)
+
+
+class _OfflineHygieneParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.has_color_scheme_meta = False
+        self.external_urls: list[tuple[str, str, str]] = []
+        self.inline_styles: list[str] = []
+        self.style_blocks: list[str] = []
+        self.script_blocks: list[str] = []
+        self._current_tag: str | None = None
+        self._chunks: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        lower_tag = tag.lower()
+        attr_map = {k.lower(): (v or "") for k, v in attrs}
+        if (
+            lower_tag == "meta"
+            and attr_map.get("name", "").strip().lower() == "color-scheme"
+            and attr_map.get("content", "").strip().lower() == "light dark"
+        ):
+            self.has_color_scheme_meta = True
+
+        for attr_name, raw_val in attrs:
+            lower_attr = attr_name.lower()
+            val = raw_val or ""
+            if lower_attr in _URL_ATTRS:
+                candidates = (
+                    [part.strip().split()[0] for part in val.split(",") if part.strip()]
+                    if lower_attr == "srcset"
+                    else [val]
+                )
+                for candidate in candidates:
+                    if _EXTERNAL_SCHEME_RE.match(candidate):
+                        self.external_urls.append((lower_tag, lower_attr, candidate))
+            elif lower_attr == "style" and val:
+                self.inline_styles.append(val)
+
+        if lower_tag in ("style", "script"):
+            self._current_tag = lower_tag
+            self._chunks = []
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.handle_starttag(tag, attrs)
+        lower_tag = tag.lower()
+        if lower_tag in ("style", "script"):
+            self.handle_endtag(lower_tag)
+
+    def handle_data(self, data: str) -> None:
+        if self._current_tag is not None:
+            self._chunks.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        lower_tag = tag.lower()
+        if self._current_tag == lower_tag:
+            content = "".join(self._chunks)
+            if lower_tag == "style":
+                self.style_blocks.append(content)
+            else:
+                self.script_blocks.append(content)
+            self._current_tag = None
+            self._chunks = []
+
+
+def _assert_offline_bundle_hygiene(html: str, label: str) -> None:
+    encoded_size = len(html.encode("utf-8"))
+    assert encoded_size < _MAX_BUNDLE_BYTES, (
+        f"{label} size {encoded_size} bytes exceeds {_MAX_BUNDLE_BYTES} bytes"
+    )
+
+    parser = _OfflineHygieneParser()
+    parser.feed(html)
+    parser.close()
+
+    assert parser.has_color_scheme_meta, (
+        f"{label} missing <meta name='color-scheme' content='light dark'>"
+    )
+    assert parser.external_urls == [], f"{label} contains external URLs: {parser.external_urls}"
+
+    for css in (*parser.style_blocks, *parser.inline_styles):
+        for match in _CSS_URL_RE.finditer(css):
+            target = match.group(2).strip()
+            assert not _EXTERNAL_SCHEME_RE.match(target), (
+                f"{label} CSS url() references external resource: {target!r}"
+            )
+        for match in _CSS_IMPORT_RE.finditer(css):
+            target = match.group(2).strip()
+            assert not _EXTERNAL_SCHEME_RE.match(target), (
+                f"{label} CSS @import references external resource: {target!r}"
+            )
+
+    for script_body in parser.script_blocks:
+        for desc, pattern in _FORBIDDEN_SCRIPT_PATTERNS:
+            assert not pattern.search(script_body), f"{label} script contains forbidden {desc}"
+
+    for token in ("var(--orca-bg", "var(--orca-fg", "var(--orca-accent", "var(--orca-border"):
+        assert token in html, f"{label} missing theme token {token!r}"
 
 
 def _parse_and_validate_binary_stl(
@@ -71,15 +189,30 @@ def test_dual_capability_registration_and_page_html(tmp_path: Path) -> None:
         assert ";" not in page.get_name()
         assert ";" not in pipeline.get_name()
 
-        html = page.get_ui()
-        assert '<meta name="color-scheme" content="light dark">' in html
-        assert "var(--orca-bg" in html
-        assert "var(--orca-fg" in html
-        assert "var(--orca-accent" in html
-        assert "var(--orca-border" in html
-        assert "innerHTML" not in html
-        assert "onclick=" not in html.lower()
-        assert html.index("window.orca.onMessage") < html.index('type: "ready"')
+        page_html = page.get_ui()
+        config_html = pipeline.get_config_ui()
+        _assert_offline_bundle_hygiene(page_html, "page.html")
+        _assert_offline_bundle_hygiene(config_html, "config.html")
+
+
+def test_page_get_ui_missing_bundle_raises_actionable_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import skewshift.calibration_page as calibration_page_mod
+
+    class _MissingPath:
+        def joinpath(self, *_parts: str) -> _MissingPath:
+            return self
+
+        def read_text(self, *, encoding: str = "utf-8") -> str:
+            raise FileNotFoundError("no such file")
+
+    monkeypatch.setattr(calibration_page_mod.resources, "files", lambda _pkg: _MissingPath())
+
+    with install_orca_stub(tmp_path) as stub:
+        page = stub.get_capability(PAGE_NAME)
+        with pytest.raises(FileNotFoundError, match=r"python scripts/dev\.py ui-build"):
+            page.get_ui()
 
 
 def test_page_message_protocol_crud_xss_and_error_handling(tmp_path: Path) -> None:

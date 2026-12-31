@@ -149,7 +149,10 @@ def test_verify_wheel_rejects_invalid_metadata_and_accepts_clean_wheel(
         zf.writestr("skewshift-0.0.1.dist-info/METADATA", "Name: SkewShift\nVersion: 0.0.1\n")
         zf.writestr("skewshift-0.0.1.dist-info/RECORD", "")
 
+    recorded_cmds: list[list[str]] = []
+
     def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        recorded_cmds.append(cmd)
         if len(cmd) >= 3 and cmd[1:3] == ["-m", "venv"]:
             vpy = Path(cmd[3]) / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
             vpy.parent.mkdir(parents=True, exist_ok=True)
@@ -159,6 +162,8 @@ def test_verify_wheel_rejects_invalid_metadata_and_accepts_clean_wheel(
     monkeypatch.setattr(subprocess, "run", fake_run)
     verified = dev.verify_wheel(repo_root=tmp_path, wheel_path=good_whl, write_sha256=True)
     assert verified == good_whl
+    verify_cmd = next(cmd for cmd in recorded_cmds if "-c" in cmd)
+    assert "skewshift-initial-config" in verify_cmd[verify_cmd.index("-c") + 1]
     sums_text = (tmp_path / "dist" / "SHA256SUMS.txt").read_text(encoding="utf-8")
     expected_digest = hashlib.sha256(good_whl.read_bytes()).hexdigest()
     assert sums_text == f"{expected_digest}  {good_whl.name}\n"
@@ -401,3 +406,26 @@ def test_main_ui_subcommands_exit_one_on_missing_npm_and_failure(
     monkeypatch.setattr(subprocess, "run", raise_called_process_error)
     assert dev.main([subcommand]) == 1
     assert "dev.py error:" in capsys.readouterr().err
+
+
+def test_ensure_compiled_ui_behavior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[Path] = []
+    monkeypatch.setattr(dev, "ui_build", lambda *, repo_root: calls.append(repo_root))
+
+    # Missing HTML + missing node_modules -> skip.
+    dev._ensure_compiled_ui(tmp_path)
+    assert calls == []
+
+    # Missing HTML + present node_modules -> trigger ui_build.
+    (tmp_path / "ui" / "node_modules").mkdir(parents=True)
+    dev._ensure_compiled_ui(tmp_path)
+    assert calls == [tmp_path]
+
+    # Present HTML -> skip even with node_modules present.
+    ui_dir = tmp_path / "src" / "skewshift" / "ui"
+    ui_dir.mkdir(parents=True)
+    (ui_dir / "page.html").write_text("<html></html>\n", encoding="utf-8")
+    (ui_dir / "config.html").write_text("<html></html>\n", encoding="utf-8")
+    calls.clear()
+    dev._ensure_compiled_ui(tmp_path)
+    assert calls == []
