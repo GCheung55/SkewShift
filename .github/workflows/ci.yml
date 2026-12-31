@@ -169,3 +169,44 @@ jobs:
 
       - name: Run mypy type check
         run: mypy src scripts
+
+  ui-build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install UI dependencies
+        run: npm --prefix ui ci
+
+      - name: Lint UI
+        run: npm --prefix ui run lint
+
+      - name: Check UI formatting
+        run: npm --prefix ui run format:check
+
+      - name: Typecheck UI
+        run: npm --prefix ui run typecheck
+
+      - name: Run UI tests with coverage
+        run: npm --prefix ui run test:coverage
+
+      - name: Build UI bundles
+        run: npm --prefix ui run build
+
+      - name: Upload UI coverage to Codecov
+        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5.5.5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./ui/coverage/lcov.info
+          flags: ui
+          disable_search: true
+          fail_ci_if_error: false
