@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SkewShift — Profiles</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../design-systems/skewshift-light/tailwind.config.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    [hidden] { display: none !important; }
+    * { box-shadow: none !important; }
+  </style>
+</head>
+<body class="bg-background text-on-background font-sans antialiased">
+  <div class="min-h-screen flex flex-col bg-background text-on-background">
+
+    <!-- Top Header Bar (identical shell to Calibrate & Models) -->
+    <header class="w-full bg-surface-container-low border-b border-outline-variant">
+      <div class="max-w-[960px] mx-auto px-5 py-3.5 flex items-center justify-between gap-4 flex-wrap">
+        <div class="flex items-center gap-3 min-w-0">
+          <!-- Exact SkewShift Light SVG Logo -->
+          <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 64 64" class="shrink-0" aria-hidden="true">
+            <polygon points="17.5,18.2 55.5,7.9 46.5,45.8 8.5,56.1" fill="#007ea7" fill-opacity="0.12"/>
+            <rect x="10.5" y="11.6" width="43" height="40.8" fill="#007ea7" fill-opacity="0.06"/>
+            <rect x="10.5" y="11.6" width="43" height="40.8" fill="none" stroke="#007ea7" stroke-width="3.0" stroke-linejoin="miter"/>
+            <polygon points="17.5,18.2 55.5,7.9 46.5,45.8 8.5,56.1" fill="none" stroke="#008767" stroke-width="2.7" stroke-linejoin="miter"/>
+          </svg>
+          <div class="min-w-0">
+            <h1 class="font-sans text-page-title text-on-surface" data-design-text-token="page-title">SkewShift</h1>
+            <p class="font-sans text-body-description text-on-surface-variant text-pretty" data-design-text-token="body-description">
+              In-slicer XY, XZ, and YZ axis skew calibration and arc-safe G-code compensation.
+            </p>
+          </div>
+        </div>
+
+        <span class="inline-flex items-center px-2.5 py-1 rounded-card border border-outline-variant bg-surface font-mono text-body-description text-on-surface-variant shrink-0" data-design-text-token="body-description">
+          orca.pages
+        </span>
+      </div>
+    </header>
+
+    <!-- Main Centered Container -->
+    <main class="w-full max-w-[960px] mx-auto px-5 py-5 flex flex-col gap-6 flex-1 min-w-0">
+
+      <!-- 4 Horizontal Tabs (shadcn/ui Tabs) -->
+      <nav aria-label="SkewShift sections" class="border-b border-outline-variant">
+        <div role="tablist" class="flex flex-wrap items-center gap-x-6 gap-y-1">
+          <button
+            type="button"
+            role="tab"
+            aria-selected="false"
+            class="pb-2.5 pt-1 border-b-2 border-transparent text-on-surface-variant hover:text-on-surface font-sans text-field-label whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            data-design-text-token="field-label"
+          >
+            Calibrate &amp; Models
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected="true"
+            class="pb-2.5 pt-1 border-b-2 border-primary text-primary font-sans text-field-label whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            data-design-text-token="field-label"
+          >
+            Profiles
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected="false"
+            class="pb-2.5 pt-1 border-b-2 border-transparent text-on-surface-variant hover:text-on-surface font-sans text-field-label whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            data-design-text-token="field-label"
+          >
+            Firmware Commands
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected="false"
+            class="pb-2.5 pt-1 border-b-2 border-transparent text-on-surface-variant hover:text-on-surface font-sans text-field-label whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            data-design-text-token="field-label"
+          >
+            Guide / How-To
+          </button>
+        </div>
+      </nav>
+
+      <!-- Master-Detail Layout -->
+      <div class="grid grid-cols-1 md:grid-cols-[260px_minmax(0,1fr)] gap-5 items-start">
+
+        <!-- Left Column: Saved Profiles Card -->
+        <aside aria-labelledby="section-saved-profiles" class="rounded-card border border-outline-variant bg-surface p-4 flex flex-col gap-3 min-w-0">
+          <div class="flex items-center justify-between gap-2">
+            <h2 id="section-saved-profiles" class="font-sans text-section-heading text-on-surface" data-design-text-token="section-heading">
+              Saved Profiles
+            </h2>
+            <button
+              type="button"
+              id="new-profile-btn"
+              class="inline-flex items-center justify-center px-2.5 py-1 rounded-control bg-secondary border border-outline text-on-secondary hover:bg-surface-dim font-sans text-body-description whitespace-nowrap shrink-0 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              data-design-text-token="body-description"
+            >
+              + New Profile
+            </button>
+          </div>
+
+          <div class="flex flex-col gap-2" role="listbox" aria-label="Calibration profiles">
+            <!-- Item 1: X1C-Workshop (Selected) -->
+            <button
+              type="button"
+              role="option"
+              aria-selected="true"
+              data-profile="x1c"
+              class="profile-item w-full text-left p-3 rounded-card border-2 border-primary bg-on-primary flex flex-col gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <span class="font-mono text-mono-value text-on-surface" data-design-text-token="mono-value">X1C-Workshop</span>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="inline-flex items-center px-2 py-0.5 rounded-card bg-badge-active-bg border border-badge-active-border text-badge-active-text font-mono text-group-label" data-design-text-token="group-label">
+                  XY
+                </span>
+              </div>
+            </button>
+
+            <!-- Item 2: Voron-2.4 -->
+            <button
+              type="button"
+              role="option"
+              aria-selected="false"
+              data-profile="voron"
+              class="profile-item w-full text-left p-3 rounded-card border border-outline-variant bg-surface hover:bg-surface-container-low flex flex-col gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <span class="font-mono text-mono-value text-on-surface" data-design-text-token="mono-value">Voron-2.4</span>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="inline-flex items-center px-2 py-0.5 rounded-card bg-badge-active-bg border border-badge-active-border text-badge-active-text font-mono text-group-label" data-design-text-token="group-label">
+                  XY
+                </span>
+                <span class="inline-flex items-center px-2 py-0.5 rounded-card bg-badge-active-bg border border-badge-active-border text-badge-active-text font-mono text-group-label" data-design-text-token="group-label">
+                  XZ
+                </span>
+              </div>
+            </button>
+
+            <!-- Item 3: Prusa-MK4 -->
+            <button
+              type="button"
+              role="option"
+              aria-selected="false"
+              data-profile="prusa"
+              class="profile-item w-full text-left p-3 rounded-card border border-outline-variant bg-surface hover:bg-surface-container-low flex flex-col gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <span class="font-mono text-mono-value text-on-surface" data-design-text-token="mono-value">Prusa-MK4</span>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="inline-flex items-center px-2 py-0.5 rounded-card bg-surface-container border border-outline-variant text-on-surface-variant font-sans text-group-label" data-design-text-token="group-label">
+                  No active skew
+                </span>
+              </div>
+            </button>
+          </div>
+        </aside>
+
+        <!-- Right Column: Profile Editor Card -->
+        <section aria-labelledby="section-edit-profile" class="rounded-card border border-outline-variant bg-surface p-4 flex flex-col gap-5 min-w-0">
+          <!-- Editor Header -->
+          <div class="flex items-center justify-between gap-3 flex-wrap pb-3 border-b border-outline-variant">
+            <h2 id="section-edit-profile" class="font-sans text-section-heading text-on-surface" data-design-text-token="section-heading">
+              Edit Profile: <span id="editor-profile-title" class="font-mono">X1C-Workshop</span>
+            </h2>
+            <span id="unsaved-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-card border border-outline-variant bg-warning-bg text-warning-text font-sans text-group-label" data-design-text-token="group-label">
+              <span class="w-1.5 h-1.5 rounded-full bg-tertiary shrink-0" aria-hidden="true"></span>
+              <span>Unsaved changes</span>
+            </span>
+          </div>
+
+          <!-- Profile Name & Input Mode Row -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+            <div class="flex flex-col gap-1.5">
+              <label for="profile-name-input" class="font-sans text-field-label text-on-surface" data-design-text-token="field-label">
+                Profile Name
+              </label>
+              <input
+                id="profile-name-input"
+                type="text"
+                value="X1C-Workshop"
+                class="w-full px-3 py-2 rounded-control border border-outline bg-surface font-mono text-mono-value text-on-surface focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary"
+                data-design-text-token="mono-value"
+              >
+              <p class="font-sans text-body-description text-on-surface-variant" data-design-text-token="body-description">
+                1–80 printable characters, unique case-insensitively
+              </p>
+            </div>
+
+            <div class="flex flex-col gap-1.5">
+              <label for="input-mode-select" class="font-sans text-field-label text-on-surface" data-design-text-token="field-label">
+                Input Mode
+              </label>
+              <select
+                id="input-mode-select"
+                class="w-full px-3 py-2 pr-8 rounded-control border border-outline bg-surface font-sans text-body-description text-on-surface focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary"
+                data-design-text-token="body-description"
+              >
+                <option value="diagonal" selected>Diagonal (AC / BD / AD)</option>
+                <option value="angle">Angle</option>
+                <option value="tangent">Tangent</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- XY Plane Measurements (Active) -->
+          <div class="flex flex-col gap-3 pt-2 border-t border-outline-variant">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-sans text-field-label text-on-surface" data-design-text-token="field-label">XY Plane</span>
+              <span class="inline-flex items-center px-2 py-0.5 rounded-card bg-badge-active-bg border border-badge-active-border text-badge-active-text font-sans text-group-label" data-design-text-token="group-label">
+                Active
+              </span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="flex flex-col gap-1.5">
+                <label for="xy-ac" class="font-sans text-body-description text-on-surface-variant" data-design-text-token="body-description">
+                  Diagonal A–C (<code class="font-mono text-on-surface">ac</code>)
+                </label>
+                <div class="flex items-center rounded-control border border-outline bg-surface focus-within:ring-1 focus-within:ring-primary focus-within:border-primary overflow-hidden">
+                  <input id="xy-ac" type="number" step="0.01" value="141.52" class="w-full min-w-0 px-3 py-1.5 border-0 bg-transparent font-mono text-mono-value tabular-nums text-on-surface focus:outline-none focus:ring-0" data-design-text-token="mono-value">
+                  <span class="px-2 py-1.5 border-l border-outline-variant bg-surface-container-low font-mono text-body-description text-on-surface-variant select-none shrink-0" data-design-text-token="body-description">mm</span>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-1.5">
+                <label for="xy-bd" class="font-sans text-body-description text-on-surface-variant" data-design-text-token="body-description">
+                  Diagonal B–D (<code class="font-mono text-on-surface">bd</code>)
+                </label>
+                <div class="flex items-center rounded-control border border-outline bg-surface focus-within:ring-1 focus-within:ring-primary focus-within:border-primary overflow-hidden">
+                  <input id="xy-bd" type="number" step="0.01" value="141.30" class="w-full min-w-0 px-3 py-1.5 border-0 bg-transparent font-mono text-mono-value tabular-nums text-on-surface focus:outline-none focus:ring-0" data-design-text-token="mono-value">
+                  <span class="px-2 py-1.5 border-l border-outline-variant bg-surface-container-low font-mono text-body-description text-on-surface-variant select-none shrink-0" data-design-text-token="body-description">mm</span>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-1.5">
+                <label for="xy-ad" class="font-sans text-body-description text-on-surface-variant" data-design-text-token="body-description">
+                  Edge A–D (<code class="font-mono text-on-surface">ad</code>, opt.)
+                </label>
+                <div class="flex items-center rounded-control border border-outline bg-surface focus-within:ring-1 focus-within:ring-primary focus-within:border-primary overflow-hidden">
+                  <input id="xy-ad" type="number" step="0.01" value="100.01" class="w-full min-w-0 px-3 py-1.5 border-0 bg-transparent font-mono text-mono-value tabular-nums text-on-surface focus:outline-none focus:ring-0" data-design-text-token="mono-value">
+                  <span class="px-2 py-1.5 border-l border-outline-variant bg-surface-container-low font-mono text-body-description text-on-surface-variant select-none shrink-0" data-design-text-token="body-description">mm</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- XZ Plane Measurements (Optional / Empty) -->
+          <div class="flex flex-col gap-3 pt-2 border-t border-outline-variant">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-sans text-field-label text-on-surface" data-design-text-token="field-label">XZ Plane (optional)</span>
+              <span class="inline-flex items-center px-2 py-0.5 rounded-card bg-surface-container border border-outline-variant text-on-surface-variant font-sans text-group-label" data-design-text-token="group-label">
+                Unconfigured
+              </span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="flex flex-col gap-1.5">
+                <label for="xz-ac" class="font-sans text-body-description text-on-surface-variant" data-design-text-token="body-description">
+                  Diagonal A–C (<code class="font-mono text-on-surface">ac</code>)
+                </label>
+                <div class="flex items-center rounded-control border border-outline bg-surface focus-within:ring-1 focus-within:ring-primary focus-within:border-primary overflow-hidden">
+                  <input id="xz-ac" type="number" step="0.01" placeholder="—" class="w-full min-w-0 px-3 py-1.5 border-0 bg-transparent font-mono text-mono-value tabular-nums text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:ring-0" data-design-text-token="mono-value">
+                  <span class="px-2 py-1.5 border-l border-outline-variant bg-surface-container-low font-mono text-body-description text-on-surface-variant select-none shrink-0" data-design-text-token="body-description">mm</span>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-1.5">
+                <label for="xz-bd" class="font-sans text-body-description text-on-surface-variant" data-design-text-token="body-description">
+                  Diagonal B–D (<code class="font-mono text-on-surface">bd</code>)
+                </label>
+                <div class="flex items-center rounded-control border border-outline bg-surface focus-within:ring-1 focus-within:ring-primary focus-within:border-primary overflow-hidden">
+                  <input id="xz-bd" type="number" step="0.01" placeholder="—" class="w-full min-w-0 px-3 py-1.5 border-0 bg-transparent font-mono text-mono-value tabular-nums text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:ring-0" data-design-text-token="mono-value">
+                  <span class="px-2 py-1.5 border-l border-outline-variant bg-surface-container-low font-mono text-body-description text-on-surface-variant select-none shrink-0" data-design-text-token="body-description">mm</span>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-1.5">
+                <label for="xz-ad" class="font-sans text-body-description text-on-surface-variant" data-design-text-token="body-description">
+                  Edge A–D (<code class="font-mono text-on-surface">ad</code>, opt.)
+                </label>
+                <div class="flex items-center rounded-control border border-outline bg-surface focus-within:ring-1 focus-within:ring-primary focus-within:border-primary overflow-hidden">
+                  <input id="xz-ad" type="number" step="0.01" placeholder="—" class="w-full min-w-0 px-3 py-1.5 border-0 bg-transparent font-mono text-mono-value tabular-nums text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:ring-0" data-design-text-token="mono-value">
+                  <span class="px-2 py-1.5 border-l border-outline-variant bg-surface-container-low font-mono text-body-description text-on-surface-variant select-none shrink-0" data-design-text-token="body-description">mm</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- YZ Plane Measurements (Optional / Empty) -->
+          <div class="flex flex-col gap-3 pt-2 border-t border-outline-variant">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-sans text-field-label text-on-surface" data-design-text-token="field-label">YZ Plane (optional)</span>
+              <span class="inline-flex items-center px-2 py-0.5 rounded-card bg-surface-container border border-outline-variant text-on-surface-variant font-sans text-group-label" data-design-text-token="group-label">
+                Unconfigured
+              </span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="flex flex-col gap-1.5">
+                <label for="yz-ac" class="font-sans text-body-description text-on-surface-variant" data-design-text-token="body-description">
+                  Diagonal A–C (<code class="font-mono text-on-surface">ac</code>)
+                </label>
+                <div class="flex items-center rounded-control border border-outline bg-surface focus-within:ring-1 focus-within:ring-primary focus-within:border-primary overflow-hidden">
+                  <input id="yz-ac" type="number" step="0.01" placeholder="—" class="w-full min-w-0 px-3 py-1.5 border-0 bg-transparent font-mono text-mono-value tabular-nums text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:ring-0" data-design-text-token="mono-value">
+                  <span class="px-2 py-1.5 border-l border-outline-variant bg-surface-container-low font-mono text-body-description text-on-surface-variant select-none shrink-0" data-design-text-token="body-description">mm</span>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-1.5">
+                <label for="yz-bd" class="font-sans text-body-description text-on-surface-variant" data-design-text-token="body-description">
+                  Diagonal B–D (<code class="font-mono text-on-surface">bd</code>)
+                </label>
+                <div class="flex items-center rounded-control border border-outline bg-surface focus-within:ring-1 focus-within:ring-primary focus-within:border-primary overflow-hidden">
+                  <input id="yz-bd" type="number" step="0.01" placeholder="—" class="w-full min-w-0 px-3 py-1.5 border-0 bg-transparent font-mono text-mono-value tabular-nums text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:ring-0" data-design-text-token="mono-value">
+                  <span class="px-2 py-1.5 border-l border-outline-variant bg-surface-container-low font-mono text-body-description text-on-surface-variant select-none shrink-0" data-design-text-token="body-description">mm</span>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-1.5">
+                <label for="yz-ad" class="font-sans text-body-description text-on-surface-variant" data-design-text-token="body-description">
+                  Edge A–D (<code class="font-mono text-on-surface">ad</code>, opt.)
+                </label>
+                <div class="flex items-center rounded-control border border-outline bg-surface focus-within:ring-1 focus-within:ring-primary focus-within:border-primary overflow-hidden">
+                  <input id="yz-ad" type="number" step="0.01" placeholder="—" class="w-full min-w-0 px-3 py-1.5 border-0 bg-transparent font-mono text-mono-value tabular-nums text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:ring-0" data-design-text-token="mono-value">
+                  <span class="px-2 py-1.5 border-l border-outline-variant bg-surface-container-low font-mono text-body-description text-on-surface-variant select-none shrink-0" data-design-text-token="body-description">mm</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Live Skew Preview Bar -->
+          <div class="rounded-control bg-surface-container border border-outline-variant px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap">
+            <div class="flex items-center gap-3 flex-wrap">
+              <span class="inline-flex items-center px-2 py-0.5 rounded-card bg-badge-active-bg border border-badge-active-border text-badge-active-text font-sans text-group-label" data-design-text-token="group-label">
+                XY Active
+              </span>
+              <div class="flex items-center gap-4 flex-wrap font-mono text-mono-value tabular-nums text-on-surface">
+                <span id="preview-sxy" data-design-text-token="mono-value">s_xy = +0.001556</span>
+                <span id="preview-theta" data-design-text-token="mono-value">&theta;_xy = +0.089&deg;</span>
+              </div>
+            </div>
+            <span class="font-sans text-body-description text-on-surface-variant" data-design-text-token="body-description">
+              Within &plusmn;5.0&deg; limit
+            </span>
+          </div>
+
+          <!-- Action Footer Bar -->
+          <div class="pt-3 border-t border-outline-variant flex items-center justify-between gap-3 flex-wrap">
+            <div class="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                class="inline-flex items-center justify-center px-3 py-1.5 rounded-control bg-surface border border-error text-error hover:bg-error-container font-sans text-field-label transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-error"
+                data-design-text-token="field-label"
+              >
+                Delete
+              </button>
+              <button
+                type="button"
+                class="inline-flex items-center justify-center px-3 py-1.5 rounded-control bg-secondary border border-outline text-on-secondary hover:bg-surface-dim font-sans text-field-label transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                data-design-text-token="field-label"
+              >
+                Cancel (Reset)
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                class="inline-flex items-center justify-center px-3 py-1.5 rounded-control bg-secondary border border-outline text-on-secondary hover:bg-surface-dim font-sans text-field-label transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                data-design-text-token="field-label"
+              >
+                Save as New Copy
+              </button>
+              <button
+                type="button"
+                class="inline-flex items-center justify-center px-3.5 py-1.5 rounded-control bg-primary hover:bg-primary-container text-on-primary font-sans text-field-label transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                data-design-text-token="field-label"
+              >
+                Save Changes (Overwrite)
+              </button>
+            </div>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- Bottom Collapsed Accordion (shadcn/ui Accordion, collapsed by default) -->
+      <section class="rounded-card border border-outline-variant bg-surface overflow-hidden">
+        <button
+          type="button"
+          id="advanced-accordion-trigger"
+          aria-expanded="false"
+          aria-controls="advanced-accordion-content"
+          class="w-full px-4 py-3.5 flex items-center justify-between gap-4 text-left bg-surface hover:bg-surface-container-low transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <div class="flex flex-col gap-0.5 min-w-0">
+            <span class="font-sans text-section-heading text-on-surface" data-design-text-token="section-heading">
+              Advanced Post-Processor Settings
+            </span>
+            <span class="font-sans text-body-description text-on-surface-variant text-pretty" data-design-text-token="body-description">
+              Applies globally across all profiles (<code class="font-mono text-on-surface">arc_tolerance_mm</code>, <code class="font-mono text-on-surface">arc_min_segment_mm</code>, <code class="font-mono text-on-surface">out_of_bounds_policy</code>, <code class="font-mono text-on-surface">allow_firmware_skew_coexistence</code>).
+            </span>
+          </div>
+          <svg id="advanced-accordion-chevron" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-on-surface-variant shrink-0 transition-transform" aria-hidden="true">
+            <path d="m6 9 6 6 6-6"/>
+          </svg>
+        </button>
+
+        <div id="advanced-accordion-content" class="hidden px-4 pb-4 pt-3 border-t border-outline-variant grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="flex flex-col gap-1">
+            <label for="adv-arc-tol" class="font-mono text-body-description text-on-surface" data-design-text-token="body-description">arc_tolerance_mm</label>
+            <input id="adv-arc-tol" type="number" step="0.005" value="0.01" class="px-3 py-1.5 rounded-control border border-outline bg-surface font-mono text-mono-value text-on-surface" data-design-text-token="mono-value">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label for="adv-arc-seg" class="font-mono text-body-description text-on-surface" data-design-text-token="body-description">arc_min_segment_mm</label>
+            <input id="adv-arc-seg" type="number" step="0.05" value="0.05" class="px-3 py-1.5 rounded-control border border-outline bg-surface font-mono text-mono-value text-on-surface" data-design-text-token="mono-value">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label for="adv-oob" class="font-mono text-body-description text-on-surface" data-design-text-token="body-description">out_of_bounds_policy</label>
+            <select id="adv-oob" class="px-3 py-1.5 rounded-control border border-outline bg-surface font-mono text-mono-value text-on-surface" data-design-text-token="mono-value">
+              <option value="error" selected>error</option>
+              <option value="log">log</option>
+            </select>
+          </div>
+          <div class="flex items-center gap-2 pt-4">
+            <input id="adv-coexist" type="checkbox" class="rounded-control border-outline text-primary focus:ring-primary">
+            <label for="adv-coexist" class="font-mono text-body-description text-on-surface" data-design-text-token="body-description">allow_firmware_skew_coexistence</label>
+          </div>
+          <div class="sm:col-span-2 flex justify-end pt-2 border-t border-outline-variant">
+            <button id="save-global-settings-btn" type="button" class="px-4 py-1.5 rounded-control bg-primary hover:bg-primary-container text-on-primary font-sans text-field-label transition-colors">Save Global Settings</button>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const trigger = document.getElementById('advanced-accordion-trigger');
+      const content = document.getElementById('advanced-accordion-content');
+      const chevron = document.getElementById('advanced-accordion-chevron');
+
+      trigger.addEventListener('click', function () {
+        const isExpanded = trigger.getAttribute('aria-expanded') === 'true';
+        trigger.setAttribute('aria-expanded', String(!isExpanded));
+        content.classList.toggle('hidden', isExpanded);
+        chevron.style.transform = isExpanded ? 'rotate(0deg)' : 'rotate(180deg)';
+      });
+    })();
+  </script>
+</body>
+</html>

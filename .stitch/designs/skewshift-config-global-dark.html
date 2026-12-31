@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en" style="color-scheme: dark;">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SkewShift Post-Processor — Global Configuration (Dark)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../design-systems/skewshift-dark/tailwind.config.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    [hidden] { display: none !important; }
+    * { box-shadow: none !important; }
+    .alert-caution {
+      background-color: rgba(254, 154, 0, 0.12);
+      border: 1px solid rgba(225, 113, 0, 0.30);
+      border-left: 3px solid #e17100;
+    }
+    .alert-caution-header { color: #ffd230; }
+    .alert-caution code {
+      background-color: rgba(225, 113, 0, 0.16);
+      border: 1px solid rgba(255, 210, 48, 0.28);
+      color: #fde68a;
+      border-radius: 0.325rem;
+    }
+  </style>
+</head>
+<body class="bg-background text-on-background font-sans antialiased">
+  <div class="min-h-screen flex flex-col bg-background text-on-background">
+
+    <!-- Compact Top Header Bar -->
+    <header class="w-full bg-surface-container-low border-b border-outline-variant">
+      <div class="max-w-[680px] mx-auto px-5 py-3 flex items-center justify-between gap-3 flex-wrap">
+        <div class="flex items-center gap-3 min-w-0 flex-1">
+          <!-- Exact SkewShift Dark SVG Logo (32px x 32px) -->
+          <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 64 64" class="shrink-0" aria-hidden="true">
+            <polygon points="17.5,18.2 55.5,7.9 46.5,45.8 8.5,56.1" fill="#24c2e8" fill-opacity="0.11"/>
+            <rect x="10.5" y="11.6" width="43" height="40.8" fill="#24c2e8" fill-opacity="0.05"/>
+            <rect x="10.5" y="11.6" width="43" height="40.8" fill="none" stroke="#24c2e8" stroke-width="3.0" stroke-linejoin="miter"/>
+            <polygon points="17.5,18.2 55.5,7.9 46.5,45.8 8.5,56.1" fill="none" stroke="#25e4a7" stroke-width="2.7" stroke-linejoin="miter"/>
+          </svg>
+          <div class="min-w-0">
+            <h1 class="font-sans text-page-title text-on-surface" data-design-text-token="page-title">
+              SkewShift Post-Processor
+            </h1>
+            <p class="font-sans text-body-description text-on-surface-variant text-pretty" data-design-text-token="body-description">
+              Select the skew calibration profile applied during G-code export.
+            </p>
+          </div>
+        </div>
+
+        <span class="inline-flex items-center px-2.5 py-1 rounded-card border border-outline-variant bg-surface-container font-mono text-body-description text-on-surface-variant shrink-0" data-design-text-token="body-description">
+          Plugins Dialog
+        </span>
+      </div>
+    </header>
+
+    <!-- Centered Single-Column Main Content -->
+    <main class="w-full max-w-[680px] mx-auto px-5 py-5 flex flex-col gap-4 flex-1 min-w-0">
+
+      <!-- Global Profile Selector Card (shadcn/ui Card) -->
+      <section aria-labelledby="section-global-profile" class="rounded-card border border-outline-variant bg-surface p-4 flex flex-col gap-4">
+        <div class="flex flex-col gap-1">
+          <h2 id="section-global-profile" class="font-sans text-section-heading text-on-surface" data-design-text-token="section-heading">
+            Global Default Profile
+          </h2>
+          <p class="font-sans text-body-description text-on-surface-variant text-pretty" data-design-text-token="body-description">
+            Selecting a profile other than None applies globally to all process presets running SkewShift Post-Processor unless overridden per preset.
+          </p>
+        </div>
+
+        <!-- Single-column Label + Select -->
+        <div class="flex flex-col gap-1.5">
+          <label for="global-profile-select" class="font-sans text-field-label text-on-surface" data-design-text-token="field-label">
+            Default Calibration Profile
+          </label>
+          <select
+            id="global-profile-select"
+            class="w-full px-3 py-2 pr-8 rounded-control border border-outline bg-surface-container font-mono text-mono-value text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-surface-tint focus:border-surface-tint"
+            data-design-text-token="mono-value"
+          >
+            <option value="none">None (Disabled)</option>
+            <option value="x1c" selected>X1C-Workshop</option>
+            <option value="voron">Voron-2.4</option>
+          </select>
+        </div>
+
+        <!-- Inline Active Planes Summary Row -->
+        <div class="pt-3 border-t border-outline-variant flex items-center justify-between gap-3 flex-wrap">
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <span class="font-sans text-field-label text-on-surface" data-design-text-token="field-label">
+              Active Planes
+            </span>
+            <div id="active-planes-badges" class="flex items-center gap-1.5 flex-wrap">
+              <span class="inline-flex items-center px-2 py-0.5 rounded-card bg-badge-active-bg border border-badge-active-border text-badge-active-text font-mono text-group-label" data-design-text-token="group-label">
+                XY
+              </span>
+            </div>
+          </div>
+          <span id="active-planes-readout" class="font-mono text-mono-value tabular-nums text-on-surface-variant" data-design-text-token="mono-value">
+            s_xy = +0.001556
+          </span>
+        </div>
+      </section>
+
+      <!-- Non-Dismissible Double-Compensation Warning (shadcn/ui Alert) -->
+      <div
+        id="double-comp-alert"
+        role="alert"
+        class="alert-caution rounded-control px-4 py-3 flex flex-col gap-1.5 text-warning-text"
+      >
+        <div class="alert-caution-header flex items-center gap-2">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0" aria-hidden="true">
+            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>
+            <path d="M12 9v4"/>
+            <path d="M12 17h.01"/>
+          </svg>
+          <h3 class="font-sans text-section-heading" data-design-text-token="section-heading">
+            Disable Firmware Skew Compensation
+          </h3>
+        </div>
+        <p class="font-sans text-body-description text-warning-text text-pretty" data-design-text-token="body-description">
+          SkewShift compensation is active for this configuration. Ensure firmware skew compensation (<code class="font-mono px-1 py-0.5">SET_SKEW</code>, <code class="font-mono px-1 py-0.5">M852</code>, <code class="font-mono px-1 py-0.5">M556</code>, <code class="font-mono px-1 py-0.5">M1005</code>) is disabled on your printer to avoid double compensation. (Runtime preamble detection blocks <code class="font-mono px-1 py-0.5">SET_SKEW</code>, <code class="font-mono px-1 py-0.5">SKEW_PROFILE</code>, and <code class="font-mono px-1 py-0.5">M852</code>.)
+        </p>
+      </div>
+
+      <!-- Collapsible Usage Instructions (shadcn/ui Accordion, collapsed by default) -->
+      <section class="rounded-card border border-outline-variant bg-surface overflow-hidden">
+        <button
+          type="button"
+          id="accordion-trigger"
+          aria-expanded="false"
+          aria-controls="accordion-content"
+          class="w-full px-4 py-3 flex items-center justify-between gap-3 text-left bg-surface hover:bg-surface-container transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-surface-tint"
+        >
+          <span class="font-sans text-field-label text-on-surface" data-design-text-token="field-label">
+            How to Use
+          </span>
+          <svg id="accordion-chevron" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-on-surface-variant shrink-0 transition-transform" aria-hidden="true">
+            <path d="m6 9 6 6 6-6"/>
+          </svg>
+        </button>
+
+        <div id="accordion-content" class="hidden px-4 pb-4 pt-1 border-t border-outline-variant flex flex-col gap-2">
+          <ol class="list-decimal list-inside flex flex-col gap-1.5 font-sans text-body-description text-on-surface-variant" data-design-text-token="body-description">
+            <li>Create and save a calibration profile in the <strong class="font-semibold text-on-surface">SkewShift &rarr; Calibrate &amp; Models</strong> tab.</li>
+            <li>Select that profile above to apply arc-safe skew compensation automatically during G-code export.</li>
+            <li>To disable compensation globally or test an uncompensated print, switch the dropdown to <strong class="font-semibold text-on-surface">None (Disabled)</strong> and click <strong class="font-semibold text-on-surface">Save</strong>.</li>
+          </ol>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Sticky Footer Bar -->
+    <footer class="sticky bottom-0 z-10 w-full bg-surface-container-low border-t border-outline-variant">
+      <div class="max-w-[680px] mx-auto px-5 py-3 flex items-center justify-between gap-4 flex-wrap">
+        <span id="footer-status" class="font-sans text-body-description text-on-surface-variant" data-design-text-token="body-description">
+          Saved globally for all presets
+        </span>
+        <button
+          type="button"
+          id="save-config-btn"
+          class="inline-flex items-center justify-center px-4 py-2 rounded-control bg-primary hover:bg-primary-container hover:text-on-primary-container text-on-primary font-sans text-field-label transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-surface-tint"
+          data-design-text-token="field-label"
+        >
+          Save
+        </button>
+      </div>
+    </footer>
+
+  </div>
+
+  <script>
+    (function () {
+      const profileSelect = document.getElementById('global-profile-select');
+      const badgesContainer = document.getElementById('active-planes-badges');
+      const readoutEl = document.getElementById('active-planes-readout');
+      const warningAlert = document.getElementById('double-comp-alert');
+      const accordionTrigger = document.getElementById('accordion-trigger');
+      const accordionContent = document.getElementById('accordion-content');
+      const accordionChevron = document.getElementById('accordion-chevron');
+      const saveBtn = document.getElementById('save-config-btn');
+      const footerStatus = document.getElementById('footer-status');
+
+      const profiles = {
+        none: { planes: [], readout: 'Compensation disabled' },
+        x1c: { planes: ['XY'], readout: 's_xy = +0.001556' },
+        voron: { planes: ['XY', 'XZ', 'YZ'], readout: 's_xy = -0.000840, s_xz = +0.000412' }
+      };
+
+      profileSelect.addEventListener('change', function () {
+        const data = profiles[profileSelect.value] || profiles.none;
+        badgesContainer.innerHTML = '';
+        if (data.planes.length === 0) {
+          const span = document.createElement('span');
+          span.className = 'inline-flex items-center px-2 py-0.5 rounded-card bg-surface-container border border-outline-variant text-on-surface-variant font-mono text-group-label';
+          span.setAttribute('data-design-text-token', 'group-label');
+          span.textContent = 'None';
+          badgesContainer.appendChild(span);
+          warningAlert.classList.add('hidden');
+        } else {
+          data.planes.forEach(function (plane) {
+            const span = document.createElement('span');
+            span.className = 'inline-flex items-center px-2 py-0.5 rounded-card bg-badge-active-bg border border-badge-active-border text-badge-active-text font-mono text-group-label';
+            span.setAttribute('data-design-text-token', 'group-label');
+            span.textContent = plane;
+            badgesContainer.appendChild(span);
+          });
+          warningAlert.classList.remove('hidden');
+        }
+        readoutEl.textContent = data.readout;
+      });
+
+      accordionTrigger.addEventListener('click', function () {
+        const isExpanded = accordionTrigger.getAttribute('aria-expanded') === 'true';
+        accordionTrigger.setAttribute('aria-expanded', String(!isExpanded));
+        accordionContent.classList.toggle('hidden', isExpanded);
+        accordionChevron.style.transform = isExpanded ? 'rotate(0deg)' : 'rotate(180deg)';
+      });
+
+      saveBtn.addEventListener('click', function () {
+        footerStatus.textContent = 'Configuration saved globally for all presets';
+        setTimeout(function () {
+          footerStatus.textContent = 'Saved globally for all presets';
+        }, 2000);
+      });
+    })();
+  </script>
+</body>
+</html>

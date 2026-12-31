@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SkewShift Post-Processor — Preset Override</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../design-systems/skewshift-light/tailwind.config.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    [hidden] { display: none !important; }
+    * { box-shadow: none !important; }
+    .alert-caution {
+      background-color: rgba(254, 154, 0, 0.12);
+      border: 1px solid rgba(225, 113, 0, 0.30);
+      border-left: 3px solid #e17100;
+    }
+    .alert-caution-header { color: #973c00; }
+    .alert-caution code {
+      background-color: rgba(225, 113, 0, 0.10);
+      border: 1px solid rgba(225, 113, 0, 0.25);
+      color: #78350f;
+      border-radius: 0.325rem;
+    }
+  </style>
+</head>
+<body class="bg-background text-on-background font-sans antialiased">
+  <div class="min-h-screen flex flex-col bg-background text-on-background">
+
+    <!-- Compact Top Header Bar -->
+    <header class="w-full bg-surface-container-low border-b border-outline-variant">
+      <div class="max-w-[680px] mx-auto px-5 py-3 flex items-center justify-between gap-3 flex-wrap">
+        <div class="flex items-center gap-3 min-w-0 flex-1">
+          <!-- Exact SkewShift Light SVG Logo (32px x 32px) -->
+          <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 64 64" class="shrink-0" aria-hidden="true">
+            <polygon points="17.5,18.2 55.5,7.9 46.5,45.8 8.5,56.1" fill="#007ea7" fill-opacity="0.12"/>
+            <rect x="10.5" y="11.6" width="43" height="40.8" fill="#007ea7" fill-opacity="0.06"/>
+            <rect x="10.5" y="11.6" width="43" height="40.8" fill="none" stroke="#007ea7" stroke-width="3.0" stroke-linejoin="miter"/>
+            <polygon points="17.5,18.2 55.5,7.9 46.5,45.8 8.5,56.1" fill="none" stroke="#008767" stroke-width="2.7" stroke-linejoin="miter"/>
+          </svg>
+          <div class="min-w-0">
+            <h1 class="font-sans text-page-title text-on-surface" data-design-text-token="page-title">
+              SkewShift Post-Processor
+            </h1>
+            <p class="font-sans text-body-description text-on-surface-variant text-pretty" data-design-text-token="body-description">
+              Select the skew calibration profile applied during G-code export.
+            </p>
+          </div>
+        </div>
+
+        <span class="inline-flex items-center px-2.5 py-1 rounded-card border border-outline-variant bg-surface font-mono text-body-description text-on-surface-variant shrink-0" data-design-text-token="body-description">
+          Preset Override
+        </span>
+      </div>
+    </header>
+
+    <!-- Centered Single-Column Main Content -->
+    <main class="w-full max-w-[680px] mx-auto px-5 py-5 flex flex-col gap-4 flex-1 min-w-0">
+
+      <!-- Preset Override Selector Card (shadcn/ui Card) -->
+      <section aria-labelledby="section-preset-profile" class="rounded-card border border-outline-variant bg-surface p-4 flex flex-col gap-4">
+        <div class="flex flex-col gap-1">
+          <h2 id="section-preset-profile" class="font-sans text-section-heading text-on-surface" data-design-text-token="section-heading">
+            Preset Skew Profile Override
+          </h2>
+          <p class="font-sans text-body-description text-on-surface-variant text-pretty" data-design-text-token="body-description">
+            Overrides the global default for this process preset only. Resetting restores live inheritance from Global Configuration.
+          </p>
+        </div>
+
+        <!-- Single-column Label + Select -->
+        <div class="flex flex-col gap-1.5">
+          <label for="preset-profile-select" class="font-sans text-field-label text-on-surface" data-design-text-token="field-label">
+            Preset Calibration Profile
+          </label>
+          <select
+            id="preset-profile-select"
+            class="w-full px-3 py-2 pr-8 rounded-control border border-outline bg-surface font-mono text-mono-value text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus:border-primary"
+            data-design-text-token="mono-value"
+          >
+            <option value="inherit">Inherit global default (reset preset override)</option>
+            <option value="none">None (Disable for this preset)</option>
+            <option value="x1c">X1C-Workshop</option>
+            <option value="voron" selected>Voron-2.4</option>
+          </select>
+          <p class="font-sans text-body-description text-on-surface-variant text-pretty" data-design-text-token="body-description">
+            Options: <strong class="font-semibold text-on-surface">Inherit global default (reset preset override)</strong> &middot; <strong class="font-semibold text-on-surface">None (Disable for this preset)</strong> &middot; <code class="font-mono text-on-surface">X1C-Workshop</code> &middot; <code class="font-mono text-on-surface">Voron-2.4</code>
+          </p>
+        </div>
+
+        <!-- Inline Active Planes Summary Row -->
+        <div class="pt-3 border-t border-outline-variant flex items-center justify-between gap-3 flex-wrap">
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <span class="font-sans text-field-label text-on-surface" data-design-text-token="field-label">
+              Active Planes
+            </span>
+            <div id="active-planes-badges" class="flex items-center gap-1.5 flex-wrap">
+              <span class="inline-flex items-center px-2 py-0.5 rounded-card bg-badge-active-bg border border-badge-active-border text-badge-active-text font-mono text-group-label" data-design-text-token="group-label">
+                XY
+              </span>
+              <span class="inline-flex items-center px-2 py-0.5 rounded-card bg-badge-active-bg border border-badge-active-border text-badge-active-text font-mono text-group-label" data-design-text-token="group-label">
+                XZ
+              </span>
+            </div>
+          </div>
+          <span id="active-planes-readout" class="font-mono text-mono-value tabular-nums text-on-surface-variant" data-design-text-token="mono-value">
+            s_xy = +0.002094 &nbsp;s_xz = -0.000873
+          </span>
+        </div>
+      </section>
+
+      <!-- Non-Dismissible Double-Compensation Warning (shadcn/ui Alert) -->
+      <div
+        id="double-comp-alert"
+        role="alert"
+        class="alert-caution rounded-control px-4 py-3 flex flex-col gap-1.5 text-warning-text"
+      >
+        <div class="alert-caution-header flex items-center gap-2">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0" aria-hidden="true">
+            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>
+            <path d="M12 9v4"/>
+            <path d="M12 17h.01"/>
+          </svg>
+          <h3 class="font-sans text-section-heading" data-design-text-token="section-heading">
+            Disable Firmware Skew Compensation
+          </h3>
+        </div>
+        <p class="font-sans text-body-description text-warning-text text-pretty" data-design-text-token="body-description">
+          SkewShift compensation is active for this configuration. Ensure firmware skew compensation (<code class="font-mono px-1 py-0.5">SET_SKEW</code>, <code class="font-mono px-1 py-0.5">M852</code>, <code class="font-mono px-1 py-0.5">M556</code>, <code class="font-mono px-1 py-0.5">M1005</code>) is disabled on your printer to avoid double compensation. (Runtime preamble detection blocks <code class="font-mono px-1 py-0.5">SET_SKEW</code>, <code class="font-mono px-1 py-0.5">SKEW_PROFILE</code>, and <code class="font-mono px-1 py-0.5">M852</code>.)
+        </p>
+      </div>
+
+      <!-- Collapsible Usage Instructions (shadcn/ui Accordion, collapsed by default) -->
+      <section class="rounded-card border border-outline-variant bg-surface overflow-hidden">
+        <button
+          type="button"
+          id="accordion-trigger"
+          aria-expanded="false"
+          aria-controls="accordion-content"
+          class="w-full px-4 py-3 flex items-center justify-between gap-3 text-left bg-surface hover:bg-surface-container-low transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <span class="font-sans text-field-label text-on-surface" data-design-text-token="field-label">
+            How to Use
+          </span>
+          <svg id="accordion-chevron" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-on-surface-variant shrink-0 transition-transform" aria-hidden="true">
+            <path d="m6 9 6 6 6-6"/>
+          </svg>
+        </button>
+
+        <div id="accordion-content" class="hidden px-4 pb-4 pt-1 border-t border-outline-variant flex flex-col gap-2">
+          <ol class="list-decimal list-inside flex flex-col gap-1.5 font-sans text-body-description text-on-surface-variant" data-design-text-token="body-description">
+            <li>Create and save a calibration profile in the <strong class="font-semibold text-on-surface">SkewShift &rarr; Calibrate &amp; Models</strong> tab.</li>
+            <li>Select that profile above to apply arc-safe skew compensation automatically during G-code export.</li>
+            <li>To disable compensation for this preset, switch the dropdown to <strong class="font-semibold text-on-surface">None (Disable for this preset)</strong> and click <strong class="font-semibold text-on-surface">Save</strong>.</li>
+          </ol>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Sticky Footer Bar -->
+    <footer class="sticky bottom-0 z-10 w-full bg-surface-container-low border-t border-outline-variant">
+      <div class="max-w-[680px] mx-auto px-5 py-3 flex items-center justify-between gap-4 flex-wrap">
+        <button
+          type="button"
+          id="reset-override-btn"
+          class="inline-flex items-center justify-center px-3.5 py-2 rounded-control bg-secondary border border-outline text-on-secondary hover:bg-surface-dim font-sans text-field-label transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          data-design-text-token="field-label"
+        >
+          Reset Preset Override
+        </button>
+        <button
+          type="button"
+          id="save-config-btn"
+          class="inline-flex items-center justify-center px-4 py-2 rounded-control bg-primary hover:bg-primary-container text-on-primary font-sans text-field-label transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          data-design-text-token="field-label"
+        >
+          Save
+        </button>
+      </div>
+    </footer>
+
+  </div>
+
+  <script>
+    (function () {
+      const profileSelect = document.getElementById('preset-profile-select');
+      const badgesContainer = document.getElementById('active-planes-badges');
+      const readoutEl = document.getElementById('active-planes-readout');
+      const warningAlert = document.getElementById('double-comp-alert');
+      const accordionTrigger = document.getElementById('accordion-trigger');
+      const accordionContent = document.getElementById('accordion-content');
+      const accordionChevron = document.getElementById('accordion-chevron');
+      const resetBtn = document.getElementById('reset-override-btn');
+      const saveBtn = document.getElementById('save-config-btn');
+
+      const profiles = {
+        inherit: { planes: [], readout: 'Inheriting global default', badgeText: 'Inherited' },
+        none: { planes: [], readout: 'Compensation disabled for this preset', badgeText: 'None' },
+        x1c: { planes: ['XY'], readout: 's_xy = +0.001556' },
+        voron: { planes: ['XY', 'XZ'], readout: 's_xy = +0.002094  s_xz = -0.000873' }
+      };
+
+      function renderProfile(val) {
+        const data = profiles[val] || profiles.inherit;
+        badgesContainer.innerHTML = '';
+        if (data.planes.length === 0) {
+          const span = document.createElement('span');
+          span.className = 'inline-flex items-center px-2 py-0.5 rounded-card bg-surface-container border border-outline-variant text-on-surface-variant font-mono text-group-label';
+          span.setAttribute('data-design-text-token', 'group-label');
+          span.textContent = data.badgeText || 'None';
+          badgesContainer.appendChild(span);
+          warningAlert.classList.toggle('hidden', val === 'none');
+        } else {
+          data.planes.forEach(function (plane) {
+            const span = document.createElement('span');
+            span.className = 'inline-flex items-center px-2 py-0.5 rounded-card bg-badge-active-bg border border-badge-active-border text-badge-active-text font-mono text-group-label';
+            span.setAttribute('data-design-text-token', 'group-label');
+            span.textContent = plane;
+            badgesContainer.appendChild(span);
+          });
+          warningAlert.classList.remove('hidden');
+        }
+        readoutEl.textContent = data.readout;
+      }
+
+      profileSelect.addEventListener('change', function () {
+        renderProfile(profileSelect.value);
+      });
+
+      resetBtn.addEventListener('click', function () {
+        profileSelect.value = 'inherit';
+        renderProfile('inherit');
+      });
+
+      accordionTrigger.addEventListener('click', function () {
+        const isExpanded = accordionTrigger.getAttribute('aria-expanded') === 'true';
+        accordionTrigger.setAttribute('aria-expanded', String(!isExpanded));
+        accordionContent.classList.toggle('hidden', isExpanded);
+        accordionChevron.style.transform = isExpanded ? 'rotate(0deg)' : 'rotate(180deg)';
+      });
+
+      saveBtn.addEventListener('click', function () {
+        const orig = saveBtn.textContent;
+        saveBtn.textContent = 'Saved';
+        setTimeout(function () {
+          saveBtn.textContent = orig;
+        }, 1400);
+      });
+    })();
+  </script>
+</body>
+</html>
