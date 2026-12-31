@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <!-- Subtle interior wash -->
+  <polygon points="17.5,18.2 55.5,7.9 46.5,45.8 8.5,56.1" fill="#007ea7" fill-opacity="0.12"/>
+  <rect x="10.5" y="11.6" width="43" height="40.8" fill="#007ea7" fill-opacity="0.06"/>
+
+  <!-- Primary upright cyan frame (WCAG >= 4.4:1 on light, >= 3.7:1 on dark) -->
+  <rect x="10.5" y="11.6" width="43" height="40.8" fill="none" stroke="#007ea7" stroke-width="3.0" stroke-linejoin="miter"/>
+
+  <!-- Solid biaxially sheared emerald parallelogram (WCAG >= 4.3:1 on light, >= 3.8:1 on dark) -->
+  <polygon points="17.5,18.2 55.5,7.9 46.5,45.8 8.5,56.1" fill="none" stroke="#008767" stroke-width="2.7" stroke-linejoin="miter"/>
+</svg>
