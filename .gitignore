@@ -227,3 +227,9 @@ __marimo__/
 *.skew.tmp
 .worktrees/
 
+# SkewShift UI workspace build artifacts
+ui/node_modules/
+ui/dist/
+ui/coverage/
+
+

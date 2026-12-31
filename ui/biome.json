@@ -1,0 +1,54 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.4.15/schema.json",
+  "files": {
+    "includes": [
+      "**",
+      "!!dist",
+      "!!dist-page",
+      "!!dist-config",
+      "!!coverage",
+      "!!node_modules",
+      "!!config.html"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineEnding": "lf"
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double",
+      "semicolons": "always"
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "recommended": true,
+      "security": {
+        "noDangerouslySetInnerHtml": "error"
+      },
+      "style": {
+        "noRestrictedGlobals": {
+          "level": "error",
+          "options": {
+            "deniedGlobals": {
+              "fetch": "SkewShift UIs must remain strictly offline.",
+              "XMLHttpRequest": "SkewShift UIs must remain strictly offline.",
+              "localStorage": "SkewShift UIs must not use localStorage.",
+              "confirm": "Use an accessible AlertDialog instead of confirm().",
+              "alert": "Use an inline alert banner instead of alert()."
+            }
+          }
+        }
+      }
+    }
+  }
+}
