@@ -19,14 +19,30 @@ def test_version_single_source_of_truth() -> None:
 
 
 def test_pep561_py_typed_marker_present() -> None:
+    # Requires compiled UI bundles (`python scripts/dev.py ui-build`).
     assert resources.files("skewshift").joinpath("py.typed").is_file()
     assert resources.files("skewshift").joinpath("ui", "config.html").is_file()
     assert resources.files("skewshift").joinpath("ui", "page.html").is_file()
 
 
-def test_pyproject_uses_dynamic_version_and_dependency_groups() -> None:
+def test_pyproject_uses_hatchling_dynamic_version_and_dependency_groups() -> None:
     with (REPO_ROOT / "pyproject.toml").open("rb") as f:
         data = tomllib.load(f)
+
+    build_system = data["build-system"]
+    assert build_system["requires"] == ["hatchling>=1.27"]
+    assert build_system["build-backend"] == "hatchling.build"
+
+    assert "setuptools" not in data["tool"]
+    assert data["tool"]["hatch"]["version"] == {"path": "src/skewshift/_version.py"}
+    assert "custom" in data["tool"]["hatch"]["build"]["hooks"]
+
+    wheel_cfg = data["tool"]["hatch"]["build"]["targets"]["wheel"]
+    assert wheel_cfg["packages"] == ["src/skewshift"]
+    assert wheel_cfg["artifacts"] == [
+        "src/skewshift/ui/page.html",
+        "src/skewshift/ui/config.html",
+    ]
 
     project = data["project"]
     assert "version" not in project
@@ -34,7 +50,8 @@ def test_pyproject_uses_dynamic_version_and_dependency_groups() -> None:
     assert "optional-dependencies" not in project
 
     dep_groups = data["dependency-groups"]
-    assert "dev" in dep_groups
+    assert "hatchling>=1.27" in dep_groups["dev"]
+    assert "build>=1.2" in dep_groups["dev"]
     assert "ui" in dep_groups
 
     ini_opts = data["tool"]["pytest"]["ini_options"]

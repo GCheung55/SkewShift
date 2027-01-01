@@ -84,7 +84,15 @@ class SkewShiftPage(_PagesCapabilityBase):
         return PAGE_NAME
 
     def get_ui(self) -> str:
-        return resources.files("skewshift").joinpath("ui", "page.html").read_text(encoding="utf-8")
+        try:
+            return (
+                resources.files("skewshift").joinpath("ui", "page.html").read_text(encoding="utf-8")
+            )
+        except FileNotFoundError as exc:
+            raise FileNotFoundError(
+                "Compiled UI bundle 'skewshift/ui/page.html' is missing. "
+                "Run `python scripts/dev.py ui-build` to compile the UI bundles."
+            ) from exc
 
     def _storage_dir(self) -> Path:
         return Path(orca.host.plugin.storage())
