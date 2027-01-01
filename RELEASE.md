@@ -26,11 +26,18 @@ Step-by-step checklist for building, tagging, and publishing SkewShift releases 
   ```
   - Confirm character count is between `100` and `10,000`.
   - Confirm all non-image links use full `https://` URLs (no relative repository paths).
+- [ ] Ensure **Node.js 22+** is installed and build the offline UI HTML bundles (`src/skewshift/ui/page.html` and `src/skewshift/ui/config.html`) before running local tests, type checks, or `build --verify`:
+  ```bash
+  python scripts/dev.py ui-install
+  python scripts/dev.py ui-build
+  python scripts/dev.py ui-check
+  ```
+  - `ui-install` runs `npm --prefix ui ci`; `ui-build` compiles the Vite bundles; `ui-check` runs UI lint, format check, typecheck, coverage tests, and build.
 - [ ] Run the full automated quality gate (unit tests + CLI smoke check, UI tests, Ruff, and mypy):
   ```bash
   python scripts/dev.py test
   pytest -m ui -v
-  ruff check . && ruff format --check . && mypy src scripts
+  ruff check . && ruff format --check . && mypy src scripts hatch_build.py
   ```
 
 ## 3. Build and Local Wheel Verification
@@ -49,8 +56,8 @@ Step-by-step checklist for building, tagging, and publishing SkewShift releases 
   - Bundled `skewshift/ui/config.html`, `skewshift/ui/page.html`, and `skewshift/assets/calibration_{xy,xz,yz}_100mm.stl` are included.
   - `python -m zipfile -l dist/skewshift-X.Y.Z-py3-none-any.whl` can be used for manual inspection.
 - [ ] Side-load `dist/skewshift-X.Y.Z-py3-none-any.whl` in **OrcaSlicer Nightly** (**File > Plugins > Browse plugins > Install local plugin > Refresh > Activate**) and run empirical smoke checks:
-  - Open the **SkewShift** tab and verify light/dark theme rendering, profile CRUD persistence across restart, and calibration STL materialization.
-  - Select **SkewShift Post-Processor** in a process preset's `post_process_plugin`, choose a test profile in its **Config** dialog, slice a test model with Arc Fitting enabled, and verify: line 1 has `; SKEWSHIFT_APPLIED`, zero `G2`/`G3` moves remain inside `BODY`, and `.bgcode` mode triggers a recoverable error dialog.
+  - Open the **SkewShift** tab and verify light/dark theme rendering across all four tabs (**Calibrate & Models**, **Profiles**, **Firmware Commands**, and **Guide / How-To**), profile CRUD persistence across restart, and calibration STL materialization.
+  - Select **SkewShift Post-Processor** in a process preset's `slicing_pipeline_plugin` (or legacy `post_process_plugin` on older OrcaSlicer builds), check both **Global** and **Preset** modes in its **Config** dialog (default selection, preset override/reset, active plane badges, and double-compensation warning when active or inherited), slice a test model with Arc Fitting enabled, and verify: line 1 has `; SKEWSHIFT_APPLIED`, zero `G2`/`G3` moves remain inside `BODY`, and `.bgcode` mode triggers a recoverable error dialog.
 
 ## 4. Tag and Publish GitHub Release
 
@@ -75,7 +82,7 @@ Step-by-step checklist for building, tagging, and publishing SkewShift releases 
 ## 5. Post-Publish Verification and Troubleshooting
 
 - [ ] Watch `.github/workflows/release.yml` (on tag push) and `.github/workflows/publish-orcacloud.yml` (on release publish) in GitHub Actions and confirm:
-  - `ruff check .`, `ruff format --check .`, `mypy src scripts`, `scripts/dev.py check-docs`, `pytest -m "not ui"`, wheel metadata validation, and isolated offline venv install pass.
+  - `ruff check .`, `ruff format --check .`, `mypy src scripts hatch_build.py`, `scripts/dev.py check-docs`, Node.js 22 UI build steps (`npm --prefix ui ci`, `npm --prefix ui run build`), `pytest -m "not ui"`, wheel build (with `SKEWSHIFT_SKIP_UI_BUILD=1`), wheel metadata validation, and isolated offline venv install pass.
   - `skewshift-X.Y.Z-py3-none-any.whl` and `SHA256SUMS.txt` are attached to the GitHub Release.
   - When `ORCA_CLOUD_PUBLISH_URL` is configured (and not a pre-release), the OIDC publish step prints `{ "status": "201", "version": "X.Y.Z", "level": ... }` without dumping `response.json` to logs.
 - [ ] Open the plugin page on Orca Cloud and verify the new version, changelog, and updated description from [docs/orca-cloud.md](docs/orca-cloud.md).
