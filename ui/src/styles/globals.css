@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import "tailwindcss" important;
 
 @custom-variant dark (&:where(
   [data-orca-theme="dark"],
@@ -209,6 +209,17 @@ html[data-orca-theme="dark"] {
     color: var(--foreground);
     font-family: var(--ss-font-sans);
     -webkit-font-smoothing: antialiased;
+  }
+
+  input[type="number"] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+  }
+
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
   }
 
   :focus-visible {

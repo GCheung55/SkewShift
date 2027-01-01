@@ -351,7 +351,7 @@ export function CalibrateTab({
                 className={cn(
                   "flex h-full cursor-pointer flex-col justify-between gap-3 rounded-lg p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   isSelected
-                    ? "border-2 border-primary bg-primary/5"
+                    ? "border-2 border-ring bg-ring/10"
                     : "border border-border bg-card hover:bg-muted/60",
                 )}
               >
@@ -361,7 +361,9 @@ export function CalibrateTab({
                       {model.label}
                     </span>
                     {isSelected ? (
-                      <Badge variant="active">Selected</Badge>
+                      <Badge variant="active" className="shrink-0">
+                        Selected
+                      </Badge>
                     ) : null}
                   </div>
                   <p className="text-xs leading-relaxed text-muted-foreground">
@@ -372,9 +374,22 @@ export function CalibrateTab({
                   <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                     {model.stlKeys.length === 1 ? "Mapped STL" : "Mapped STLs"}
                   </span>
-                  <code className="break-all font-mono text-xs text-foreground">
-                    {model.stlKeys.map((k) => STL_FILENAMES[k]).join(", ")}
-                  </code>
+                  {model.id === "full_3plane_block" ? (
+                    <span className="text-xs text-foreground">
+                      All 3 single-plane STLs (or external 3-plane block)
+                    </span>
+                  ) : (
+                    <div className="flex flex-col gap-0.5">
+                      {model.stlKeys.map((k) => (
+                        <code
+                          key={k}
+                          className="break-words font-mono text-xs text-foreground"
+                        >
+                          {STL_FILENAMES[k]}
+                        </code>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </button>
             );

@@ -958,3 +958,74 @@ def test_cuj5_theme_parity_and_narrow_viewport_overflow(browser: Any) -> None:
             "document.documentElement.scrollWidth <= window.innerWidth"
         )
         assert no_overflow is True
+
+
+def test_host_unlayered_css_does_not_override_buttons_or_inputs(browser: Any) -> None:
+    host_style = (
+        "<style>"
+        "button { background-color: rgb(0, 150, 136); color: rgb(255, 255, 255);"
+        " border: none; border-radius: 8px; padding: 12px; }"
+        'input, input[type="text"], input[type="number"] {'
+        " background-color: rgb(60, 60, 60); border: none; border-radius: 8px; }"
+        "</style>\n"
+    )
+    page_html = host_style + _apply_theme(_read_page_html(), "dark")
+    config_html = host_style + _apply_theme(
+        render_config_ui_html(["Alpha", "Beta"], profiles_map=_SAMPLE_PROFILES_MAP),
+        "dark",
+    )
+
+    with _tracked_page(browser) as p_page:
+        _load_html(p_page, init_script=_PAGE_INIT_SCRIPT, html=page_html)
+        _deliver_state_sync(p_page, profiles={})
+
+        tab_profiles = p_page.get_by_role("tab", name="Profiles")
+        tab_calibrate = p_page.get_by_role("tab", name="Calibrate & Models")
+        _expect(tab_profiles).to_be_visible()
+
+        def _styles(locator: Any, props: list[str]) -> dict[str, str]:
+            return locator.evaluate(
+                "(el, ps) => { const cs = getComputedStyle(el);"
+                " return Object.fromEntries(ps.map(p => [p, cs[p]])); }",
+                props,
+            )
+
+        assert _styles(tab_profiles, ["backgroundColor"])["backgroundColor"] == "rgba(0, 0, 0, 0)"
+        cal_tab_styles = _styles(tab_calibrate, ["backgroundColor", "borderBottomWidth"])
+        assert cal_tab_styles["backgroundColor"] == "rgba(0, 0, 0, 0)"
+        assert cal_tab_styles["borderBottomWidth"] == "2px"
+
+        teal = "rgb(0, 150, 136)"
+        for locator in (
+            p_page.locator('button[data-model-id="xz_yz_guides"]'),
+            p_page.get_by_role("button", name="Clear"),
+            p_page.get_by_role("button", name="View guide"),
+            p_page.get_by_role("button", name="Prepare STL Paths"),
+        ):
+            bg = _styles(locator, ["backgroundColor"])["backgroundColor"]
+            assert bg != teal, f"Host CSS leaked onto {locator}: backgroundColor={bg}"
+
+        selected_card = p_page.locator('button[data-model-id="xy_frame"]')
+        assert _styles(selected_card, ["borderTopWidth"])["borderTopWidth"] == "2px"
+
+        name_styles = _styles(p_page.locator("#calibrate-name"), ["borderTopWidth"])
+        assert name_styles["borderTopWidth"] == "1px"
+
+        ac_styles = _styles(
+            p_page.locator("#calibrate-xy-ac"),
+            ["borderTopWidth", "borderRightWidth", "borderTopRightRadius"],
+        )
+        assert ac_styles["borderTopWidth"] == "1px"
+        assert ac_styles["borderRightWidth"] == "0px"
+        assert ac_styles["borderTopRightRadius"] == "0px"
+
+    with _tracked_page(browser) as c_page:
+        _load_html(
+            c_page,
+            init_script=_make_config_async_init_script(profile="Alpha", scope="global"),
+            html=config_html,
+        )
+        trigger = c_page.locator("#skewshift-profile-select")
+        _expect(trigger).to_be_visible()
+        bg = trigger.evaluate("el => getComputedStyle(el).backgroundColor")
+        assert bg != "rgb(0, 150, 136)", f"Host CSS leaked onto select trigger: {bg}"

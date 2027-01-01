@@ -502,24 +502,6 @@ export function PageApp({
       </header>
 
       <main className="mx-auto flex w-full max-w-[960px] flex-1 min-w-0 flex-col gap-5 px-5 py-5">
-        <p
-          role="status"
-          aria-live="polite"
-          className={cn(
-            "rounded-sm border border-ss-default-badge-border bg-ss-default-badge-bg px-3.5 py-2 text-xs font-medium text-ss-default-badge-fg",
-            !statusMessage && "sr-only",
-          )}
-        >
-          {statusMessage ?? ""}
-        </p>
-
-        {showTopLevelError && hostError ? (
-          <Alert variant="destructive" data-testid="page-host-error">
-            <AlertCircle aria-hidden="true" />
-            <AlertDescription>{hostError.message}</AlertDescription>
-          </Alert>
-        ) : null}
-
         <Tabs
           value={activeTab}
           onValueChange={(value) => {
@@ -541,6 +523,24 @@ export function PageApp({
             </TabsTrigger>
             <TabsTrigger value="guide">{PAGE_TAB_LABELS.guide}</TabsTrigger>
           </TabsList>
+
+          <p
+            role="status"
+            aria-live="polite"
+            className={cn(
+              "rounded-sm border border-border border-l-[3px] border-l-ring bg-card px-3.5 py-2 text-xs font-medium text-foreground",
+              !statusMessage && "sr-only",
+            )}
+          >
+            {statusMessage ?? ""}
+          </p>
+
+          {showTopLevelError && hostError ? (
+            <Alert variant="destructive" data-testid="page-host-error">
+              <AlertCircle aria-hidden="true" />
+              <AlertDescription>{hostError.message}</AlertDescription>
+            </Alert>
+          ) : null}
 
           <TabsContent value="calibrate">
             <CalibrateTab
