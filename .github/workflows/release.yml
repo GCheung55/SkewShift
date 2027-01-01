@@ -49,15 +49,30 @@ jobs:
           ruff format --check .
 
       - name: Run mypy type check
-        run: mypy src scripts
+        run: mypy src scripts hatch_build.py
 
       - name: Validate documentation links and Orca Cloud listing
         run: python3 scripts/dev.py check-docs
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install UI dependencies
+        run: npm --prefix ui ci
+
+      - name: Build UI bundles
+        run: npm --prefix ui run build
 
       - name: Run pytest
         run: pytest -m "not ui"
 
       - name: Build pure-Python wheel
+        env:
+          SKEWSHIFT_SKIP_UI_BUILD: "1"
         run: python -m build --wheel
 
       - name: Verify wheel metadata, offline install, and write SHA256SUMS.txt
