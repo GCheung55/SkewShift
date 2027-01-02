@@ -59,9 +59,8 @@ SkewShift/
 │       │   ├── config.html                      # Self-contained HTML/CSS/JS template for PluginConfig UI
 │       │   └── page.html                        # Self-contained HTML/CSS/JS bundle for orca.pages
 │       └── assets/
-│           ├── calibration_xy_100mm.stl         # Pre-built 100 mm XY calibration frame
-│           ├── calibration_xz_100mm.stl         # Pre-built 100 mm XZ calibration frame
-│           └── calibration_yz_100mm.stl         # Pre-built 100 mm YZ calibration frame
+│           ├── calibration_xy_100mm.stl         # Support-free 100 mm flat XY calibration frame
+│           └── calibration_xyz_80mm.stl         # Support-free 80 mm 3-wall XYZ corner triad
 └── tests/
     ├── fakes/
     │   └── orca_stub.py                     # Lightweight orca module stub for out-of-slicer pytest
@@ -233,12 +232,12 @@ Named profiles and global settings are stored at `<orca.host.plugin.storage()>/p
 | Direction | `type` | Payload Schema | Response / Side Effect |
 | --- | --- | --- | --- |
 | JS to Py | `ready` | `{}` | Replies with `state_sync` |
-| Py to JS | `state_sync` | `{ "type": "state_sync", "global_settings": {...}, "profiles": {...}, "stl_paths": { "xy": str, "xz": str, "yz": str } or null }` | Hydrates UI state |
+| Py to JS | `state_sync` | `{ "type": "state_sync", "global_settings": {...}, "profiles": {...}, "stl_paths": { "xy": str, "xyz": str } or null }` | Hydrates UI state |
 | JS to Py | `save_profile` | `{ "type": "save_profile", "name": str, "previous_name": str or null, "profile": {...} }` | Validates inputs (`math_skew.py`), persists to `profiles.json`, replies with `state_sync` or `error` |
 | JS to Py | `delete_profile` | `{ "type": "delete_profile", "name": str }` | Removes entry from `profiles.json`, replies with `state_sync` or `error` |
 | JS to Py | `save_global_settings` | `{ "type": "save_global_settings", "global_settings": {...} }` | Validates bounds/enums, persists, replies with `state_sync` or `error` |
-| JS to Py | `export_calibration_stls` | `{ "type": "export_calibration_stls" }` | Materializes bundled `xy`/`xz`/`yz` STLs into `<plugin.storage()>/calibration_stls/`, replies with `calibration_stls_ready` or `error` |
-| Py to JS | `calibration_stls_ready` | `{ "type": "calibration_stls_ready", "stl_paths": { "xy": str, "xz": str, "yz": str } }` | Displays paths and copy buttons |
+| JS to Py | `export_calibration_stls` | `{ "type": "export_calibration_stls" }` | Materializes bundled `xy`/`xyz` STLs into `<plugin.storage()>/calibration_stls/`, replies with `calibration_stls_ready` or `error` |
+| Py to JS | `calibration_stls_ready` | `{ "type": "calibration_stls_ready", "stl_paths": { "xy": str, "xyz": str } }` | Displays paths and copy buttons |
 | Py to JS | `error` | `{ "type": "error", "code": str, "message": str, "field": str or null }` | Renders inline escaped error text |
 
 ---
@@ -478,7 +477,7 @@ class SkewShiftPage(orca.pages.PagesPluginCapabilityBase):
     def get_name(self) -> str: ...  # returns "SkewShift"
     def get_ui(self) -> str: ...  # loads ui/page.html via importlib.resources
     def on_message(self, data: dict[str, Any]) -> None: ...
-    def export_calibration_stls(self) -> dict[str, str]: ...  # {"xy": str, "xz": str, "yz": str}
+    def export_calibration_stls(self) -> dict[str, str]: ...  # {"xy": str, "xyz": str}
 
 # src/skewshift/__init__.py
 @orca.plugin
@@ -504,7 +503,7 @@ class SkewShiftPlugin(orca.base):
    - **Empirical Verification:** Build `skewshift-<version>-py3-none-any.whl`, side-load into OrcaSlicer Nightly, seed a test profile in `profiles.json`, select `"SkewShift Post-Processor"` in a process preset's `post_process_plugin` and pick the profile in its Config dialog, slice a test cylinder with Arc Fitting enabled, and verify on the exported `.gcode`: (a) `; SKEWSHIFT_APPLIED` is line 1, (b) zero `G2`/`G3` moves remain inside `BODY`, (c) preamble/epilogue/AMS lines match an unskewed baseline byte-for-byte, (d) re-running skips without modifying the file, and (e) slicing with `.bgcode` enabled surfaces the `RecoverableError` dialog.
 
 3. **Slice 3 — Calibration Page UI & Bundled Static Calibration STLs:**
-   - **Files (`Create` / `Modify`):** `Create` `src/skewshift/calibration_page.py`, `src/skewshift/ui/page.html`, `src/skewshift/assets/calibration_xy_100mm.stl`, `src/skewshift/assets/calibration_xz_100mm.stl`, `src/skewshift/assets/calibration_yz_100mm.stl`, `tests/test_calibration_page.py`; `Modify` `src/skewshift/__init__.py` to register `SkewShiftPage`.
+   - **Files (`Create` / `Modify`):** `Create` `src/skewshift/calibration_page.py`, `src/skewshift/ui/page.html`, `scripts/generate_calibration_stls.py`, `src/skewshift/assets/calibration_xy_100mm.stl`, `src/skewshift/assets/calibration_xyz_80mm.stl`, `tests/test_calibration_page.py`; `Modify` `src/skewshift/__init__.py` to register `SkewShiftPage`.
    - **Automated Verification (`pytest` with `orca_stub.py`):**
      - `SkewShiftPage.get_ui()` loads `ui/page.html` via `importlib.resources` and uses `--orca-*` theme variables; `ready` -> `state_sync`, `save_profile`, `delete_profile`, `save_global_settings`, and `export_calibration_stls` handlers; HTML/XSS escaping for profile names containing `<script>` / quotes; binary STL asset validation (valid 80-byte header + exact `84 + 50 * tri_count` byte length).
    - **Empirical Verification:** Build and load the `.whl` in OrcaSlicer Nightly, open the `SkewShift` tab, verify light/dark theme rendering, create/rename/delete a profile and confirm persistence across slicer restart, confirm the new profile appears in `post_process_plugin`'s Config dropdown, and import/slice the materialized `xy`/`xz`/`yz` `.stl` calibration frames in OrcaSlicer to verify manifold geometry and 100 mm nominal dimensions.

@@ -80,7 +80,7 @@ describe("createPageBridge", () => {
 
     hostHandler?.({
       type: "calibration_stls_ready",
-      stl_paths: { xy: "a", xz: "b", yz: "c" },
+      stl_paths: { xy: "a", xyz: "b" },
     });
     expect(received1).toHaveLength(0);
     expect(received2).toHaveLength(1);

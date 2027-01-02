@@ -257,8 +257,7 @@ def verify_wheel(
             "skewshift/ui/config.html",
             "skewshift/ui/page.html",
             "skewshift/assets/calibration_xy_100mm.stl",
-            "skewshift/assets/calibration_xz_100mm.stl",
-            "skewshift/assets/calibration_yz_100mm.stl",
+            "skewshift/assets/calibration_xyz_80mm.stl",
         ):
             if pkg_file not in names:
                 raise ValueError(f"Missing {pkg_file} in {wheel.name}")

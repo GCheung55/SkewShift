@@ -1,4 +1,5 @@
 import {
+  type CalibrationStlPaths,
   GLOBAL_SETTINGS_DEFAULTS,
   type GlobalPostProcessorSettings,
   type HostToPageMessage,
@@ -98,7 +99,7 @@ export function createPageBridge(
     ...GLOBAL_SETTINGS_DEFAULTS,
   };
   const mockProfiles: Record<string, SkewProfileData> = {};
-  let mockStlPaths: { xy: string; xz: string; yz: string } | null = null;
+  let mockStlPaths: CalibrationStlPaths | null = null;
 
   function emitMockState(): void {
     mockHandler?.({
@@ -218,8 +219,7 @@ export function createPageBridge(
       case "export_calibration_stls": {
         mockStlPaths = {
           xy: "calibration_stls/calibration_xy_100mm.stl",
-          xz: "calibration_stls/calibration_xz_100mm.stl",
-          yz: "calibration_stls/calibration_yz_100mm.stl",
+          xyz: "calibration_stls/calibration_xyz_80mm.stl",
         };
         mockHandler?.({
           type: "calibration_stls_ready",

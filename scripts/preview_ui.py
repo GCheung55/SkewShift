@@ -319,8 +319,7 @@ def _build_mock_bridge_script(
       if (msg.type === "export_calibration_stls") {{
         stlPaths = {{
           xy: "/tmp/skewshift_preview/calibration_xy_100mm.stl",
-          xz: "/tmp/skewshift_preview/calibration_xz_100mm.stl",
-          yz: "/tmp/skewshift_preview/calibration_yz_100mm.stl",
+          xyz: "/tmp/skewshift_preview/calibration_xyz_80mm.stl",
         }};
         emit({{ type: "calibration_stls_ready", stl_paths: stlPaths }});
       }}

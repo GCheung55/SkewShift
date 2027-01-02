@@ -23,8 +23,7 @@ PAGE_NAME: str = "SkewShift"
 CALIBRATION_STL_DIRNAME: str = "calibration_stls"
 CALIBRATION_STL_FILES: dict[str, str] = {
     "xy": "calibration_xy_100mm.stl",
-    "xz": "calibration_xz_100mm.stl",
-    "yz": "calibration_yz_100mm.stl",
+    "xyz": "calibration_xyz_80mm.stl",
 }
 
 if TYPE_CHECKING:
@@ -109,7 +108,7 @@ class SkewShiftPage(_PagesCapabilityBase):
         return out_paths
 
     def export_calibration_stls(self) -> dict[str, str]:
-        """Materialize bundled 100 mm calibration STL assets into plugin storage."""
+        """Materialize bundled calibration STL assets into plugin storage."""
         storage_dir = self._storage_dir()
         stl_dir = storage_dir / CALIBRATION_STL_DIRNAME
         assets_pkg = resources.files("skewshift").joinpath("assets")

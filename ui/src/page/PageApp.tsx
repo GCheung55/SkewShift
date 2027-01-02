@@ -14,10 +14,10 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
+  type CalibrationStlPaths,
   GLOBAL_SETTINGS_DEFAULTS,
   type GlobalPostProcessorSettings,
   type HostToPageMessage,
-  type SkewPlane,
   type SkewProfileData,
 } from "@/contracts/profiles";
 import {
@@ -57,7 +57,7 @@ export interface PageAppProps {
   initialTab?: PageTabId;
   initialProfiles?: Record<string, SkewProfileData>;
   initialGlobalSettings?: GlobalPostProcessorSettings;
-  initialStlPaths?: Record<SkewPlane, string> | null;
+  initialStlPaths?: CalibrationStlPaths | null;
   initialGuideSection?: string;
   initialStatusMessage?: string | null;
   initialHostError?: PageHostError | null;
@@ -205,7 +205,7 @@ export function PageApp({
     useState<Record<string, SkewProfileData>>(initialProfiles);
   const [globalSettings, setGlobalSettings] =
     useState<GlobalPostProcessorSettings>(initialGlobalSettings);
-  const [stlPaths, setStlPaths] = useState<Record<SkewPlane, string> | null>(
+  const [stlPaths, setStlPaths] = useState<CalibrationStlPaths | null>(
     initialStlPaths,
   );
   const [guideOpenSection, setGuideOpenSection] =

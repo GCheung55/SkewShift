@@ -9,15 +9,17 @@ import {
   ProfileEditorFields,
   profileDataToDraft,
 } from "@/components/ProfileEditorFields";
-import type { SkewPlane, SkewProfileData } from "@/contracts/profiles";
+import type {
+  CalibrationStlPaths,
+  SkewProfileData,
+} from "@/contracts/profiles";
 import { CalibrateTab } from "@/page/CalibrateTab";
 
 const NOOP = () => {};
 
-const SAMPLE_STL_PATHS: Record<SkewPlane, string> = {
+const SAMPLE_STL_PATHS: CalibrationStlPaths = {
   xy: "/plugin_data/skewshift/calibration_stls/calibration_xy_100mm.stl",
-  xz: "/plugin_data/skewshift/calibration_stls/calibration_xz_100mm.stl",
-  yz: "/plugin_data/skewshift/calibration_stls/calibration_yz_100mm.stl",
+  xyz: "/plugin_data/skewshift/calibration_stls/calibration_xyz_80mm.stl",
 };
 
 const SAMPLE_PROFILE: SkewProfileData = {
@@ -192,7 +194,7 @@ describe("CalibrateTab", () => {
     expect(html).toContain('data-model-id="xz_yz_guides"');
     expect(html).toContain('data-model-id="full_3plane_block"');
     expect(html).toContain("XY Frame (100 mm)");
-    expect(html).toContain("XZ + YZ Guides (100 mm)");
+    expect(html).toContain("XZ + YZ Triad (80 mm)");
     expect(html).toContain("Full 3-Plane (XY + XZ + YZ)");
     expect(html).toContain("View guide");
     expect(html).toContain("Prepare STL Paths");
@@ -220,8 +222,7 @@ describe("CalibrateTab", () => {
     const rowMatches = html.match(/data-testid="stl-path-row"/g) ?? [];
     expect(rowMatches).toHaveLength(1);
     expect(html).toContain(SAMPLE_STL_PATHS.xy);
-    expect(html).not.toContain(SAMPLE_STL_PATHS.xz);
-    expect(html).not.toContain(SAMPLE_STL_PATHS.yz);
+    expect(html).not.toContain(SAMPLE_STL_PATHS.xyz);
     expect(html).toContain("Copy Path");
   });
 
