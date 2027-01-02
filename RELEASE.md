@@ -49,7 +49,7 @@ Step-by-step checklist for building, tagging, and publishing SkewShift releases 
   - `python -m zipfile -l dist/skewshift-X.Y.Z-py3-none-any.whl` can be used for manual inspection.
 - [ ] Side-load `dist/skewshift-X.Y.Z-py3-none-any.whl` in **OrcaSlicer Nightly** (**File > Plugins > Browse plugins > Install local plugin > Refresh > Activate**) and run empirical smoke checks:
   - Open the **SkewShift** tab and verify light/dark theme rendering, profile CRUD persistence across restart, and calibration STL materialization.
-  - Select **SkewShift Post-Processor** in a process preset's `post_process_plugin`, choose a test profile in its **Config** dialog, slice a test model with Arc Fitting enabled, and verify: line 1 has `; SKEWSHIFT_APPLIED`, zero `G2`/`G3` moves remain inside `BODY`, and `.bgcode` mode triggers a recoverable error dialog.
+  - Select **SkewShift - Post-Processor** in a process preset's `post_process_plugin`, choose a test profile in its **Config** dialog, slice a test model with Arc Fitting enabled, and verify: line 1 has `; SKEWSHIFT_APPLIED`, zero `G2`/`G3` moves remain inside `BODY`, and `.bgcode` mode triggers a recoverable error dialog.
 
 ## 4. Tag and Publish GitHub Release
 

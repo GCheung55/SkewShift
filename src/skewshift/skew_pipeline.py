@@ -30,7 +30,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - outside OrcaSlicer runtime
     orca = None
 
-PIPELINE_NAME: str = "SkewShift Post-Processor"
+PIPELINE_NAME: str = "SkewShift - Post-Processor"
 PREFLIGHT_HEAD_BYTES: int = 4096
 BGCODE_MAGIC: bytes = b"GCDE"
 _CONFIG_UI_PLACEHOLDER: str = "__SKEWSHIFT_INITIAL_CONFIG__"
