@@ -68,6 +68,7 @@ def test_plugin_registration_and_zero_permission_requests(tmp_path: Path) -> Non
         cap = stub.get_capability(PIPELINE_NAME)
         assert isinstance(cap, skewshift.SkewShiftPipeline)
         assert isinstance(cap, orca.slicing.SlicingPipelineCapabilityBase)
+        assert cap.get_name() == "SkewShift - Post-Processor"
         assert ";" not in cap.get_name()
         assert cap.get_default_config() == {"profile": ""}
         assert cap.has_config_ui() is True
@@ -100,6 +101,7 @@ def test_get_config_ui_escapes_names_and_handles_corrupt_store(tmp_path: Path) -
         cap = stub.get_capability(PIPELINE_NAME)
         html = cap.get_config_ui()
 
+        assert "<title>SkewShift - Post-Processor Config</title>" in html
         assert "innerHTML" not in html
         assert "</script><script>" not in html
         assert "\\u003c/script\\u003e" in html

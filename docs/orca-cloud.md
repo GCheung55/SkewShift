@@ -20,8 +20,8 @@ SkewShift measures 3D printer axis skew (XY, XZ, YZ) inside OrcaSlicer and compe
 
 1. Open the **SkewShift** tab in OrcaSlicer and export the bundled 100 mm `XY`, `XZ`, or `YZ` calibration STL frames.
 2. Print a frame, measure its diagonals (`AC`, `BD`, `AD`) with calipers (or enter an angle/tangent directly), and save a named profile (e.g., `X1C-01`).
-3. In your process preset, select **SkewShift Post-Processor** under `post_process_plugin`.
-4. Open **SkewShift Post-Processor > Config** for that preset and select your saved profile.
+3. In your process preset, select **SkewShift - Post-Processor** under `post_process_plugin`.
+4. Open **SkewShift - Post-Processor > Config** for that preset and select your saved profile.
 5. Slice and export as usual. SkewShift prepends `; SKEWSHIFT_APPLIED` on line 1 to prevent double-skewing between file export and network upload.
 
 ## Guardrails

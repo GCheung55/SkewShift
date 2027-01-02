@@ -20,7 +20,7 @@ SkewShift solves this inside OrcaSlicer. You manage named skew profiles in a top
 ## Features
 
 - **In-slicer skew calibration:** Computes XY, XZ, and YZ skew factors from caliper diagonal measurements (`AC`, `BD`, `AD`), direct angles (degrees), or direct tangents, with bundled 100 mm static calibration STL frames.
-- **Named profiles and explicit preset binding:** Creates and stores named profiles in the **SkewShift** tab (`orca.pages`) and selects a profile per process preset through `SkewShift Post-Processor`'s `PluginConfig` dropdown, supporting multiple physical printers that share stock presets.
+- **Named profiles and explicit preset binding:** Creates and stores named profiles in the **SkewShift** tab (`orca.pages`) and selects a profile per process preset through `SkewShift - Post-Processor`'s `PluginConfig` dropdown, supporting multiple physical printers that share stock presets.
 - **Exact 3D inverse shear:** Applies inverse shear around the active bed center (`printable_area`) with layer 1 anchored at `Z = 0` and full `+ z * s_xy * s_yz` cross-term compensation.
 - **Arc-safe `G17` linearization:** Subdivides `G17` `G2`/`G3` (`I`/`J` and `R`) arcs into `G1` chords within configurable chord-error tolerance (default `0.01 mm`) while conserving cumulative `E` within `1e-5 mm`.
 - **Machine routine isolation:** Keeps start G-code, end G-code, `; CP TOOLCHANGE START/END` blocks, Bambu Lab `M620`–`M621` filament swaps, and `; SKEW_DISABLE`/`; SKEW_ENABLE` regions unskewed.
@@ -48,8 +48,8 @@ SkewShift solves this inside OrcaSlicer. You manage named skew profiles in a top
 
 1. **Print a calibration frame:** Open the **SkewShift** tab in OrcaSlicer's main window and export the bundled 100 mm `XY`, `XZ`, or `YZ` calibration `.stl` files. Import and slice the frame for the plane you are calibrating.
 2. **Create a named skew profile:** Measure the printed diagonals (`AC`, `BD`, and optionally `AD`) with calipers—or enter a measured angle or tangent directly—then save a named profile (for example, `X1C-Workshop-01`).
-3. **Bind SkewShift to a process preset:** In your OrcaSlicer process preset, select **SkewShift Post-Processor** in `post_process_plugin`.
-4. **Select the active profile:** Open **SkewShift Post-Processor**'s **Config** dialog on that preset and pick your saved profile name (or `Disabled`).
+3. **Bind SkewShift to a process preset:** In your OrcaSlicer process preset, select **SkewShift - Post-Processor** in `post_process_plugin`.
+4. **Select the active profile:** Open **SkewShift - Post-Processor**'s **Config** dialog on that preset and pick your saved profile name (or `Disabled`).
 5. **Slice and export:** Slice normally (with or without Arc Fitting). SkewShift prepends `; SKEWSHIFT_APPLIED ...` on line 1 of the exported `.gcode` file to prevent double execution across export and upload.
 
 ### Standalone CLI
