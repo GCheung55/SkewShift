@@ -157,7 +157,7 @@ function SelectItem({
     >
       <span className="absolute right-2 flex h-3.5 w-3.5 items-center justify-center">
         <SelectPrimitive.ItemIndicator>
-          <Check aria-hidden="true" className="h-3.5 w-3.5 text-primary" />
+          <Check aria-hidden="true" className="h-3.5 w-3.5 text-ring" />
         </SelectPrimitive.ItemIndicator>
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>

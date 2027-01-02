@@ -604,8 +604,8 @@ export function ProfileEditorFields({
   return (
     <div data-slot="profile-editor-fields" className="flex flex-col gap-5">
       {/* Profile Name & Input Mode */}
-      <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
-        <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:max-w-md">
           <Label htmlFor={nameId}>Profile Name</Label>
           <Input
             ref={nameRef}
@@ -639,7 +639,7 @@ export function ProfileEditorFields({
           ) : null}
         </div>
 
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1.5 sm:w-[220px] sm:shrink-0">
           <Label htmlFor={modeId}>Input Mode</Label>
           <Select
             value={draft.input_mode}

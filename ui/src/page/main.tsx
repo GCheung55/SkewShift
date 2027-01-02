@@ -1,7 +1,10 @@
 import "@/styles/globals.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { disableOrcaPluginDefaults } from "@/lib/orcaHostStyles";
 import { PageApp } from "@/page/PageApp";
+
+disableOrcaPluginDefaults();
 
 const rootElement = document.getElementById("root");
 if (!rootElement) {

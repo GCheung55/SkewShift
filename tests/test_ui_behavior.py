@@ -958,3 +958,172 @@ def test_cuj5_theme_parity_and_narrow_viewport_overflow(browser: Any) -> None:
             "document.documentElement.scrollWidth <= window.innerWidth"
         )
         assert no_overflow is True
+
+
+def test_host_orca_plugin_defaults_disabled_without_breaking_theme_vars(browser: Any) -> None:
+    theme_vars_style = (
+        '<style id="orca-host-theme-vars">'
+        ":root{"
+        "--orca-bg:#1c1917;"
+        "--orca-fg:#fafaf9;"
+        "--orca-muted:#a8a29e;"
+        "--orca-border:rgba(255,255,255,0.12);"
+        "--orca-accent:#009688;"
+        "--orca-accent-fg:#ffffff;"
+        "--orca-font:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;"
+        "}"
+        ':root[data-orca-theme="dark"]{color-scheme:dark;}'
+        ':root[data-orca-theme="light"]{color-scheme:light;}'
+        "</style>\n"
+    )
+    plugin_defaults_style = (
+        '<style id="orca-plugin-defaults">'
+        "html,body{background:var(--orca-bg);color:var(--orca-fg);"
+        "font-family:var(--orca-font);font-size:13px;}"
+        "body{margin:0;}"
+        "h1,h2,h3,h4,h5,h6{color:var(--orca-fg);font-weight:600;}"
+        "a{color:var(--orca-accent);}"
+        "hr{border:0;border-top:1px solid var(--orca-border);}"
+        "button{font:inherit;color:var(--orca-accent-fg);background:var(--orca-accent);"
+        "border:1px solid var(--orca-accent);border-radius:4px;padding:5px 14px;cursor:pointer;}"
+        "button:hover{filter:brightness(1.1);}"
+        "button:disabled{opacity:.5;cursor:default;}"
+        "input,select,textarea{font:inherit;color:var(--orca-fg);"
+        "background:var(--orca-bg);border:1px solid var(--orca-border);"
+        "border-radius:4px;padding:4px 8px;}"
+        "input:focus,select:focus,textarea:focus{outline:none;border-color:var(--orca-accent);}"
+        "table{border-collapse:collapse;}"
+        "th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--orca-border);}"
+        "th{color:var(--orca-muted);font-weight:600;}"
+        "</style>\n"
+    )
+
+    def _inject_into_head(html: str, snippet: str) -> str:
+        assert "</head>" in html
+        return html.replace("</head>", snippet + "</head>", 1)
+
+    def _styles(locator: Any, props: list[str]) -> dict[str, str]:
+        return locator.evaluate(
+            "(el, ps) => { const cs = getComputedStyle(el);"
+            " return Object.fromEntries(ps.map(p => [p, cs[p]])); }",
+            props,
+        )
+
+    teal = "rgb(0, 150, 136)"
+    base_page_html = _apply_theme(_read_page_html(), "dark")
+
+    # 1. Pre-present #orca-plugin-defaults injected into <head> before load.
+    pre_page_html = _inject_into_head(base_page_html, theme_vars_style + plugin_defaults_style)
+    with _tracked_page(browser) as p_page:
+        _load_html(p_page, init_script=_PAGE_INIT_SCRIPT, html=pre_page_html)
+        _deliver_state_sync(p_page, profiles={})
+
+        tab_profiles = p_page.get_by_role("tab", name="Profiles")
+        tab_calibrate = p_page.get_by_role("tab", name="Calibrate & Models")
+        _expect(tab_profiles).to_be_visible()
+
+        defaults_state = p_page.evaluate(
+            """() => {
+              const def = document.getElementById("orca-plugin-defaults");
+              const vars = document.getElementById("orca-host-theme-vars");
+              return {
+                hasDefaults: def !== null,
+                defaultsDisabled: def ? def.disabled : null,
+                defaultsText: def ? def.textContent : null,
+                varsDisabled: vars ? vars.disabled : null,
+                accent: getComputedStyle(document.documentElement)
+                  .getPropertyValue("--orca-accent").trim(),
+              };
+            }"""
+        )
+        assert defaults_state == {
+            "hasDefaults": True,
+            "defaultsDisabled": True,
+            "defaultsText": "",
+            "varsDisabled": False,
+            "accent": "#009688",
+        }
+
+        assert _styles(tab_profiles, ["backgroundColor"])["backgroundColor"] == "rgba(0, 0, 0, 0)"
+        cal_tab_styles = _styles(tab_calibrate, ["backgroundColor", "borderBottomWidth"])
+        assert cal_tab_styles["backgroundColor"] == "rgba(0, 0, 0, 0)"
+        assert cal_tab_styles["borderBottomWidth"] == "2px"
+
+        for locator in (
+            p_page.locator('button[data-model-id="xz_yz_guides"]'),
+            p_page.get_by_role("button", name="Clear"),
+            p_page.get_by_role("button", name="View guide"),
+            p_page.get_by_role("button", name="Prepare STL Paths"),
+        ):
+            bg = _styles(locator, ["backgroundColor"])["backgroundColor"]
+            assert bg != teal, f"Host CSS leaked onto {locator}: backgroundColor={bg}"
+
+        selected_card = p_page.locator('button[data-model-id="xy_frame"]')
+        assert _styles(selected_card, ["borderTopWidth"])["borderTopWidth"] == "2px"
+
+        name_styles = _styles(p_page.locator("#calibrate-name"), ["borderTopWidth"])
+        assert name_styles["borderTopWidth"] == "1px"
+
+        ac_styles = _styles(
+            p_page.locator("#calibrate-xy-ac"),
+            ["borderTopWidth", "borderRightWidth", "borderTopRightRadius"],
+        )
+        assert ac_styles["borderTopWidth"] == "1px"
+        assert ac_styles["borderRightWidth"] == "0px"
+        assert ac_styles["borderTopRightRadius"] == "0px"
+
+        # Guide / How-To AccordionTrigger must remain transparent with 0px border.
+        p_page.get_by_role("tab", name="Guide / How-To").click()
+        acc_trigger = p_page.locator("#calibrate-xy button").first
+        _expect(acc_trigger).to_be_visible()
+        acc_styles = _styles(acc_trigger, ["backgroundColor", "borderTopWidth"])
+        assert acc_styles["backgroundColor"] == "rgba(0, 0, 0, 0)"
+        assert acc_styles["borderTopWidth"] == "0px"
+
+    # 2. Late-injected #orca-plugin-defaults inserted after initial load.
+    late_page_html = _inject_into_head(base_page_html, theme_vars_style)
+    with _tracked_page(browser) as late_page:
+        _load_html(late_page, init_script=_PAGE_INIT_SCRIPT, html=late_page_html)
+        _deliver_state_sync(late_page, profiles={})
+        _expect(late_page.get_by_role("tab", name="Profiles")).to_be_visible()
+
+        late_page.evaluate(
+            "(css) => document.head.insertAdjacentHTML('beforeend', css)",
+            plugin_defaults_style,
+        )
+        late_page.wait_for_function(
+            """() => {
+              const el = document.getElementById("orca-plugin-defaults");
+              return el !== null && el.disabled === true && el.textContent === "";
+            }"""
+        )
+
+        assert (
+            _styles(late_page.get_by_role("tab", name="Profiles"), ["backgroundColor"])[
+                "backgroundColor"
+            ]
+            == "rgba(0, 0, 0, 0)"
+        )
+        clear_bg = _styles(late_page.get_by_role("button", name="Clear"), ["backgroundColor"])[
+            "backgroundColor"
+        ]
+        assert clear_bg != teal
+
+    # 3. config.html receives only #orca-host-theme-vars (matching plugin-config-ui.js).
+    config_html = _inject_into_head(
+        _apply_theme(
+            render_config_ui_html(["Alpha", "Beta"], profiles_map=_SAMPLE_PROFILES_MAP),
+            "dark",
+        ),
+        theme_vars_style,
+    )
+    with _tracked_page(browser) as c_page:
+        _load_html(
+            c_page,
+            init_script=_make_config_async_init_script(profile="Alpha", scope="global"),
+            html=config_html,
+        )
+        trigger = c_page.locator("#skewshift-profile-select")
+        _expect(trigger).to_be_visible()
+        bg = trigger.evaluate("el => getComputedStyle(el).backgroundColor")
+        assert bg != teal, f"Host CSS leaked onto select trigger: {bg}"

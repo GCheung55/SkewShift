@@ -454,7 +454,7 @@ export function ProfilesTab({
                         className={cn(
                           "flex w-full cursor-pointer flex-col gap-2 rounded-lg p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                           isSelected
-                            ? "border-2 border-primary bg-primary/5"
+                            ? "border-2 border-ring bg-ring/10"
                             : "border border-border bg-card hover:bg-muted/60",
                         )}
                       >
