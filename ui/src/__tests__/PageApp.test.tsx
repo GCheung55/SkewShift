@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
+  type CalibrationStlPaths,
   GLOBAL_SETTINGS_DEFAULTS,
-  type SkewPlane,
   type SkewProfileData,
 } from "@/contracts/profiles";
 import {
@@ -37,10 +37,9 @@ const SAMPLE_PROFILES: Record<string, SkewProfileData> = {
   },
 };
 
-const SAMPLE_STL_PATHS: Record<SkewPlane, string> = {
+const SAMPLE_STL_PATHS: CalibrationStlPaths = {
   xy: "calibration_stls/calibration_xy_100mm.stl",
-  xz: "calibration_stls/calibration_xz_100mm.stl",
-  yz: "calibration_stls/calibration_yz_100mm.stl",
+  xyz: "calibration_stls/calibration_xyz_80mm.stl",
 };
 
 function assertSafePageHtml(html: string): void {

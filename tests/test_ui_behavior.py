@@ -307,20 +307,19 @@ def test_cuj1_calibration_models_stl_paths_preview_save_and_guide_jump(ui_page: 
     assert ui_page.evaluate("window.__bridgeLog.at(-1)") == {"type": "export_calibration_stls"}
     stl_paths = {
         "xy": "/tmp/calibration_xy_100mm.stl",
-        "xz": "/tmp/calibration_xz_100mm.stl",
-        "yz": "/tmp/calibration_yz_100mm.stl",
+        "xyz": "/tmp/calibration_xyz_80mm.stl",
     }
     ui_page.evaluate(
         "(paths) => window.__deliver({ type: 'calibration_stls_ready', stl_paths: paths })",
         stl_paths,
     )
     rows = ui_page.get_by_test_id("stl-path-row")
-    _expect(rows).to_have_count(3)
+    _expect(rows).to_have_count(1)
+    assert "calibration_xyz_80mm.stl" in (rows.first.locator("input").input_value())
 
     ui_page.locator('button[data-model-id="xz_yz_guides"]').click()
-    _expect(rows).to_have_count(2)
-    assert "calibration_xz_100mm.stl" in (rows.nth(0).locator("input").input_value())
-    assert "calibration_yz_100mm.stl" in (rows.nth(1).locator("input").input_value())
+    _expect(rows).to_have_count(1)
+    assert "calibration_xyz_80mm.stl" in (rows.first.locator("input").input_value())
 
     ui_page.locator('button[data-model-id="xy_frame"]').click()
     _expect(rows).to_have_count(1)
@@ -645,8 +644,8 @@ def test_cuj3_firmware_commands_and_guide_offline_contract(ui_page: Any) -> None
 
     for section_id, title_fragment in [
         ("calibrate-xy", "XY Frame"),
-        ("calibrate-xz-yz", "XZ / YZ Guides"),
-        ("calibrate-3plane", "Full 3-Plane Block"),
+        ("calibrate-xz-yz", "XZ / YZ Corner Triad"),
+        ("calibrate-3plane", "Full 3-Plane Calibration"),
         ("profile-crud", "Profiles, Naming & Collision Rules"),
         ("preset-activation", "Activating SkewShift in Global & Preset Config"),
         ("double-compensation", "Double-Compensation Warning"),

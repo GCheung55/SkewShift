@@ -26,6 +26,203 @@ const ZERO_PROFILE: SkewProfileData = {
 const INLINE_CODE_CLASS =
   "rounded-sm border border-border bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground";
 
+interface PlaneDiagramProps {
+  title: string;
+  firstAxisLabel: string;
+  secondAxisLabel: string;
+  ariaLabel: string;
+  cornerNote?: string;
+}
+
+function PlaneMeasurementDiagram({
+  title,
+  firstAxisLabel,
+  secondAxisLabel,
+  ariaLabel,
+  cornerNote,
+}: PlaneDiagramProps) {
+  return (
+    <figure className="flex flex-col items-center gap-1.5 rounded-sm border border-border bg-muted/40 p-3">
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 220 176"
+        width="220"
+        height="176"
+        role="img"
+        aria-label={ariaLabel}
+        className="max-w-full text-foreground"
+      >
+        <text
+          x="110"
+          y="15"
+          textAnchor="middle"
+          fontSize="11"
+          fontWeight="600"
+          fill="currentColor"
+        >
+          {title}
+        </text>
+        {/* Clipped 45-degree square caliper frame */}
+        <polygon
+          points="66,30 154,30 166,42 166,126 154,138 66,138 54,126 54,42"
+          fill="none"
+          stroke="var(--border)"
+          strokeWidth="2.2"
+        />
+        {/* Inner opening */}
+        <rect
+          x="68"
+          y="44"
+          width="84"
+          height="80"
+          fill="none"
+          stroke="var(--border)"
+          strokeWidth="1.2"
+          strokeDasharray="3 3"
+        />
+        {/* Diagonal AC (origin A bottom-left -> C top-right) */}
+        <line
+          x1="61"
+          y1="131"
+          x2="159"
+          y2="37"
+          stroke="var(--ss-brand-cyan)"
+          strokeWidth="2.2"
+        />
+        <text
+          x="87"
+          y="96"
+          fontSize="10"
+          fontWeight="700"
+          fill="var(--ss-brand-cyan)"
+        >
+          AC
+        </text>
+        {/* Diagonal BD (second axis B top-left -> first axis D bottom-right) */}
+        <line
+          x1="61"
+          y1="37"
+          x2="159"
+          y2="131"
+          stroke="var(--ss-brand-emerald)"
+          strokeWidth="2.2"
+        />
+        <text
+          x="121"
+          y="96"
+          fontSize="10"
+          fontWeight="700"
+          fill="var(--ss-brand-emerald)"
+        >
+          BD
+        </text>
+        {/* Optional AD side edge dimension */}
+        <line
+          x1="54"
+          y1="150"
+          x2="166"
+          y2="150"
+          stroke="var(--muted-foreground)"
+          strokeWidth="1.3"
+          strokeDasharray="4 3"
+        />
+        <line
+          x1="54"
+          y1="145"
+          x2="54"
+          y2="155"
+          stroke="var(--muted-foreground)"
+          strokeWidth="1.3"
+        />
+        <line
+          x1="166"
+          y1="145"
+          x2="166"
+          y2="155"
+          stroke="var(--muted-foreground)"
+          strokeWidth="1.3"
+        />
+        <text
+          x="110"
+          y="165"
+          textAnchor="middle"
+          fontSize="10"
+          fill="var(--muted-foreground)"
+        >
+          AD (opt. {firstAxisLabel})
+        </text>
+        {/* Axis arrows */}
+        <line
+          x1="40"
+          y1="138"
+          x2="40"
+          y2="34"
+          stroke="var(--muted-foreground)"
+          strokeWidth="1.3"
+        />
+        <polygon points="40,28 36,36 44,36" fill="var(--muted-foreground)" />
+        <text
+          x="26"
+          y="87"
+          textAnchor="middle"
+          fontSize="10"
+          fontWeight="600"
+          fill="var(--muted-foreground)"
+        >
+          {secondAxisLabel}
+        </text>
+        <text
+          x="184"
+          y="134"
+          fontSize="10"
+          fontWeight="600"
+          fill="var(--muted-foreground)"
+        >
+          {firstAxisLabel}
+        </text>
+        {/* Corner labels matching math_skew.py: A=origin, D=first axis, B=second axis, C=opposite A */}
+        <text
+          x="45"
+          y="141"
+          textAnchor="end"
+          fontSize="11"
+          fontWeight="700"
+          fill="currentColor"
+        >
+          A
+        </text>
+        <text
+          x="173"
+          y="141"
+          fontSize="11"
+          fontWeight="700"
+          fill="currentColor"
+        >
+          D
+        </text>
+        <text
+          x="45"
+          y="36"
+          textAnchor="end"
+          fontSize="11"
+          fontWeight="700"
+          fill="currentColor"
+        >
+          B
+        </text>
+        <text x="173" y="36" fontSize="11" fontWeight="700" fill="currentColor">
+          C
+        </text>
+      </svg>
+      {cornerNote ? (
+        <figcaption className="text-center text-[11px] text-muted-foreground">
+          {cornerNote}
+        </figcaption>
+      ) : null}
+    </figure>
+  );
+}
+
 export interface GuideTabProps {
   openSection?: string;
   onOpenSectionChange?: (value: string) => void;
@@ -67,40 +264,54 @@ export function GuideTab({ openSection, onOpenSectionChange }: GuideTabProps) {
         <AccordionItem value="calibrate-xy" id="calibrate-xy">
           <AccordionTrigger>XY Frame</AccordionTrigger>
           <AccordionContent className="flex flex-col gap-3">
-            <ol className="list-decimal space-y-2 pl-5 text-xs leading-relaxed text-muted-foreground">
-              <li>
-                Import{" "}
-                <code className={INLINE_CODE_CLASS}>
-                  calibration_xy_100mm.stl
-                </code>{" "}
-                flat on the build plate without rotating it, then slice and
-                print with SkewShift disabled.
-              </li>
-              <li>
-                Before removing the print from the bed, label the corners in
-                order: origin <strong className="text-foreground">A</strong>{" "}
-                (front-left), <strong className="text-foreground">B</strong>{" "}
-                (front-right), <strong className="text-foreground">C</strong>{" "}
-                (back-right, opposite A), and{" "}
-                <strong className="text-foreground">D</strong> (back-left along
-                the second axis).
-              </li>
-              <li>
-                Measure opposite diagonals{" "}
-                <strong className="text-foreground">A–C</strong> and{" "}
-                <strong className="text-foreground">B–D</strong> with calipers
-                near mid-height to avoid first-layer elephant&apos;s foot.
-              </li>
-              <li>
-                The side length <strong className="text-foreground">A–D</strong>{" "}
-                is optional and only needed when the two legs differ in length.
-                Leaving it blank assumes equal legs:{" "}
-                <code className={INLINE_CODE_CLASS}>
-                  AB = AD = 0.5 * sqrt(AC² + BD²)
-                </code>
-                .
-              </li>
-            </ol>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_240px] md:items-start">
+              <ol className="list-decimal space-y-2 pl-5 text-xs leading-relaxed text-muted-foreground">
+                <li>
+                  Import{" "}
+                  <code className={INLINE_CODE_CLASS}>
+                    calibration_xy_100mm.stl
+                  </code>{" "}
+                  flat on the build plate without rotating it (no supports
+                  required), then slice and print with SkewShift disabled.
+                </li>
+                <li>
+                  Use the molded corner markings matching the printer axes:
+                  origin <strong className="text-foreground">A</strong>{" "}
+                  (front-left, <code className={INLINE_CODE_CLASS}>(0, 0)</code>
+                  ), <strong className="text-foreground">D</strong> (front-right
+                  along <code className={INLINE_CODE_CLASS}>+X</code>
+                  ), <strong className="text-foreground">B</strong> (back-left
+                  along <code className={INLINE_CODE_CLASS}>+Y</code>), and{" "}
+                  <strong className="text-foreground">C</strong> (back-right,
+                  opposite A).
+                </li>
+                <li>
+                  Measure opposite diagonals{" "}
+                  <strong className="text-foreground">A–C</strong> and{" "}
+                  <strong className="text-foreground">B–D</strong> flat across
+                  the opposite 45° clipped corner flats. The 0.6 mm bottom bevel
+                  keeps jaws clear of first-layer elephant&apos;s foot.
+                </li>
+                <li>
+                  The side length{" "}
+                  <strong className="text-foreground">A–D</strong> (flat outer{" "}
+                  <code className={INLINE_CODE_CLASS}>X</code> edges) is
+                  optional and only needed when the two legs differ in length.
+                  Leaving it blank assumes equal legs:{" "}
+                  <code className={INLINE_CODE_CLASS}>
+                    AB = AD = 0.5 * sqrt(AC² + BD²)
+                  </code>
+                  .
+                </li>
+              </ol>
+              <PlaneMeasurementDiagram
+                title="XY Plane (Top View)"
+                firstAxisLabel="+X"
+                secondAxisLabel="+Y"
+                ariaLabel="XY calibration frame showing origin A at bottom-left, D at bottom-right along +X, B at top-left along +Y, C at top-right, diagonals AC and BD, and optional edge AD"
+                cornerNote="45° clipped corners give parallel caliper flats."
+              />
+            </div>
             <Alert variant="warning" role="note">
               <AlertTriangle aria-hidden="true" />
               <AlertDescription>
@@ -115,66 +326,90 @@ export function GuideTab({ openSection, onOpenSectionChange }: GuideTabProps) {
         </AccordionItem>
 
         <AccordionItem value="calibrate-xz-yz" id="calibrate-xz-yz">
-          <AccordionTrigger>XZ / YZ Guides</AccordionTrigger>
-          <AccordionContent className="flex flex-col gap-2">
-            <ol className="list-decimal space-y-2 pl-5 text-xs leading-relaxed text-muted-foreground">
-              <li>
-                Import{" "}
-                <code className={INLINE_CODE_CLASS}>
-                  calibration_xz_100mm.stl
-                </code>{" "}
-                and{" "}
-                <code className={INLINE_CODE_CLASS}>
-                  calibration_yz_100mm.stl
-                </code>{" "}
-                upright along their matching gantry planes without rotating
-                them, then slice and print with SkewShift disabled.
-              </li>
-              <li>
-                Mark origin corner{" "}
-                <strong className="text-foreground">A</strong> (bottom-left on
-                the build plate), <strong className="text-foreground">B</strong>{" "}
-                along the horizontal axis (X or Y),{" "}
-                <strong className="text-foreground">C</strong> (top opposite A),
-                and <strong className="text-foreground">D</strong> along the
-                vertical Z axis.
-              </li>
-              <li>
-                Measure opposite diagonals{" "}
-                <strong className="text-foreground">A–C</strong> and{" "}
-                <strong className="text-foreground">B–D</strong> with calipers,
-                plus optional <strong className="text-foreground">A–D</strong>{" "}
-                if the horizontal and vertical legs differ in length.
-              </li>
-            </ol>
+          <AccordionTrigger>XZ / YZ Corner Triad</AccordionTrigger>
+          <AccordionContent className="flex flex-col gap-3">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_240px] md:items-start">
+              <ol className="list-decimal space-y-2 pl-5 text-xs leading-relaxed text-muted-foreground">
+                <li>
+                  Import{" "}
+                  <code className={INLINE_CODE_CLASS}>
+                    calibration_xyz_80mm.stl
+                  </code>{" "}
+                  without rotating it, then slice and print with SkewShift
+                  disabled. Its 45° pointed-roof wall cutouts print cleanly with{" "}
+                  <strong className="text-foreground">
+                    no supports required
+                  </strong>
+                  .
+                </li>
+                <li>
+                  Each vertical wall has molded{" "}
+                  <code className={INLINE_CODE_CLASS}>XZ</code> /{" "}
+                  <code className={INLINE_CODE_CLASS}>YZ</code> and corner
+                  letters matching the printer axes: origin{" "}
+                  <strong className="text-foreground">A</strong> (bottom-left at
+                  the shared spine on the build plate),{" "}
+                  <strong className="text-foreground">D</strong> along the
+                  horizontal axis (<code className={INLINE_CODE_CLASS}>+X</code>{" "}
+                  on the <code className={INLINE_CODE_CLASS}>XZ</code> wall,{" "}
+                  <code className={INLINE_CODE_CLASS}>+Y</code> on the{" "}
+                  <code className={INLINE_CODE_CLASS}>YZ</code> wall),{" "}
+                  <strong className="text-foreground">B</strong> along the
+                  vertical <code className={INLINE_CODE_CLASS}>+Z</code> spine,
+                  and <strong className="text-foreground">C</strong> (top far
+                  corner opposite A).
+                </li>
+                <li>
+                  Measure opposite diagonals{" "}
+                  <strong className="text-foreground">A–C</strong> and{" "}
+                  <strong className="text-foreground">B–D</strong> across the
+                  opposite 45° bottom bevel and top corner chamfers, plus
+                  optional <strong className="text-foreground">A–D</strong>{" "}
+                  across the flat vertical outer faces if horizontal and
+                  vertical legs differ in length.
+                </li>
+              </ol>
+              <PlaneMeasurementDiagram
+                title="XZ / YZ Wall (Side View)"
+                firstAxisLabel="+X / +Y"
+                secondAxisLabel="+Z"
+                ariaLabel="XZ and YZ wall diagram showing origin A at bottom-left, D at bottom-right along +X or +Y, B at top-left along +Z, C at top-right, diagonals AC and BD, and optional edge AD"
+                cornerNote="Bottom 45° bevel lifts jaws off layer 1."
+              />
+            </div>
           </AccordionContent>
         </AccordionItem>
 
         <AccordionItem value="calibrate-3plane" id="calibrate-3plane">
-          <AccordionTrigger>Full 3-Plane Block</AccordionTrigger>
+          <AccordionTrigger>Full 3-Plane Calibration</AccordionTrigger>
           <AccordionContent className="flex flex-col gap-2">
             <p className="text-xs leading-relaxed text-muted-foreground text-pretty">
-              Print all three bundled 100 mm single-plane STLs (
+              Print{" "}
+              <code className={INLINE_CODE_CLASS}>
+                calibration_xyz_80mm.stl
+              </code>{" "}
+              once (no supports required) to measure{" "}
+              <strong className="text-foreground">XY</strong>,{" "}
+              <strong className="text-foreground">XZ</strong>, and{" "}
+              <strong className="text-foreground">YZ</strong> in a single job.
+              For higher XY sensitivity, pair{" "}
               <code className={INLINE_CODE_CLASS}>
                 calibration_xy_100mm.stl
-              </code>
-              ,{" "}
+              </code>{" "}
+              for <strong className="text-foreground">XY</strong> with{" "}
               <code className={INLINE_CODE_CLASS}>
-                calibration_xz_100mm.stl
-              </code>
-              ,{" "}
-              <code className={INLINE_CODE_CLASS}>
-                calibration_yz_100mm.stl
-              </code>
-              ) or an external 3-plane calibration block in one uncompensated
-              job.
+                calibration_xyz_80mm.stl
+              </code>{" "}
+              for <strong className="text-foreground">XZ</strong> and{" "}
+              <strong className="text-foreground">YZ</strong>.
             </p>
             <p className="text-xs leading-relaxed text-muted-foreground text-pretty">
-              Enter the measured <strong className="text-foreground">XY</strong>
-              , <strong className="text-foreground">XZ</strong>, and{" "}
-              <strong className="text-foreground">YZ</strong> values into a
-              single profile so SkewShift applies combined 3-axis shear
-              compensation during slicing.
+              You can also enter results from external tools (such as
+              CaliFlower, CaliLantern, or Calistar) directly via the{" "}
+              <strong className="text-foreground">Angle</strong> or{" "}
+              <strong className="text-foreground">Tangent</strong> input modes
+              so SkewShift applies combined 3-axis shear compensation during
+              slicing.
             </p>
           </AccordionContent>
         </AccordionItem>

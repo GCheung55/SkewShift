@@ -1,4 +1,6 @@
 export type SkewPlane = "xy" | "xz" | "yz";
+export type CalibrationStlKey = "xy" | "xyz";
+export type CalibrationStlPaths = Record<CalibrationStlKey, string>;
 export type InputMode = "diagonal" | "angle" | "tangent";
 export type CalibrationModelId =
   | "xy_frame"
@@ -42,7 +44,7 @@ export interface CalibrationModelSpec {
   id: CalibrationModelId;
   label: string;
   planes: SkewPlane[];
-  stlKeys: SkewPlane[];
+  stlKeys: CalibrationStlKey[];
   guideSectionId: string;
   description: string;
 }
@@ -68,9 +70,9 @@ export type HostToPageMessage =
       type: "state_sync";
       global_settings: GlobalPostProcessorSettings;
       profiles: Record<string, SkewProfileData>;
-      stl_paths: Record<SkewPlane, string> | null;
+      stl_paths: CalibrationStlPaths | null;
     }
-  | { type: "calibration_stls_ready"; stl_paths: Record<SkewPlane, string> }
+  | { type: "calibration_stls_ready"; stl_paths: CalibrationStlPaths }
   | { type: "error"; code: string; message: string; field: string | null };
 
 export const GLOBAL_SETTINGS_DEFAULTS: GlobalPostProcessorSettings = {
@@ -93,25 +95,25 @@ export const CALIBRATION_MODELS: readonly CalibrationModelSpec[] = [
     stlKeys: ["xy"],
     guideSectionId: "calibrate-xy",
     description:
-      "Flat single-plane 100 mm calibration frame for XY gantry squareness.",
+      "Flat 100 mm support-free frame with 45° caliper corner flats, bottom bevel, and molded A/B/C/D labels for XY squareness.",
   },
   {
     id: "xz_yz_guides",
-    label: "XZ + YZ Guides (100 mm)",
+    label: "XZ + YZ Triad (80 mm)",
     planes: ["xz", "yz"],
-    stlKeys: ["xz", "yz"],
+    stlKeys: ["xyz"],
     guideSectionId: "calibrate-xz-yz",
     description:
-      "Upright 100 mm calibration guides for XZ and YZ Z-axis verticality.",
+      "Support-free 80 mm 3-wall corner triad with 45° pointed-roof cutouts and caliper flats for XZ and YZ verticality.",
   },
   {
     id: "full_3plane_block",
     label: "Full 3-Plane (XY + XZ + YZ)",
     planes: ["xy", "xz", "yz"],
-    stlKeys: ["xy", "xz", "yz"],
+    stlKeys: ["xyz"],
     guideSectionId: "calibrate-3plane",
     description:
-      "All three bundled 100 mm single-plane STLs (or measure an external 3-plane block).",
+      "Single support-free 80 mm 3-wall corner triad measuring XY, XZ, and YZ in one print (or measure an external 3-plane model).",
   },
 ];
 

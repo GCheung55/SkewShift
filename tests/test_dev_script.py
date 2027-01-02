@@ -107,8 +107,8 @@ def test_verify_wheel_rejects_invalid_metadata_and_accepts_clean_wheel(
         zf.writestr("skewshift/py.typed", "")
         zf.writestr("skewshift/ui/config.html", "<html/>")
         zf.writestr("skewshift/ui/page.html", "<html/>")
-        for plane in ("xy", "xz", "yz"):
-            zf.writestr(f"skewshift/assets/calibration_{plane}_100mm.stl", "solid\n")
+        for stl_name in ("calibration_xy_100mm.stl", "calibration_xyz_80mm.stl"):
+            zf.writestr(f"skewshift/assets/{stl_name}", "solid\n")
         zf.writestr("skewshift-0.0.1.dist-info/WHEEL", "Tag: py3-none-any\n")
         zf.writestr(
             "skewshift-0.0.1.dist-info/METADATA",
@@ -126,8 +126,8 @@ def test_verify_wheel_rejects_invalid_metadata_and_accepts_clean_wheel(
         zf.writestr("skewshift/_version.py", "__version__ = '0.0.1'\n")
         zf.writestr("skewshift/py.typed", "")
         zf.writestr("skewshift/ui/page.html", "<html/>")
-        for plane in ("xy", "xz", "yz"):
-            zf.writestr(f"skewshift/assets/calibration_{plane}_100mm.stl", "solid\n")
+        for stl_name in ("calibration_xy_100mm.stl", "calibration_xyz_80mm.stl"):
+            zf.writestr(f"skewshift/assets/{stl_name}", "solid\n")
         zf.writestr("skewshift-0.0.1.dist-info/WHEEL", "Tag: py3-none-any\n")
         zf.writestr("skewshift-0.0.1.dist-info/METADATA", "Name: SkewShift\nVersion: 0.0.1\n")
         zf.writestr("skewshift-0.0.1.dist-info/RECORD", "")
@@ -143,8 +143,8 @@ def test_verify_wheel_rejects_invalid_metadata_and_accepts_clean_wheel(
         zf.writestr("skewshift/py.typed", "")
         zf.writestr("skewshift/ui/config.html", "<html/>")
         zf.writestr("skewshift/ui/page.html", "<html/>")
-        for plane in ("xy", "xz", "yz"):
-            zf.writestr(f"skewshift/assets/calibration_{plane}_100mm.stl", "solid\n")
+        for stl_name in ("calibration_xy_100mm.stl", "calibration_xyz_80mm.stl"):
+            zf.writestr(f"skewshift/assets/{stl_name}", "solid\n")
         zf.writestr("skewshift-0.0.1.dist-info/WHEEL", "Tag: py3-none-any\n")
         zf.writestr("skewshift-0.0.1.dist-info/METADATA", "Name: SkewShift\nVersion: 0.0.1\n")
         zf.writestr("skewshift-0.0.1.dist-info/RECORD", "")

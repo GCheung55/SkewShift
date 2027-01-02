@@ -22,6 +22,8 @@ import {
   CALIBRATION_MODELS,
   CALIBRATION_MODELS_BY_ID,
   type CalibrationModelId,
+  type CalibrationStlKey,
+  type CalibrationStlPaths,
   type SkewPlane,
   type SkewProfileData,
 } from "@/contracts/profiles";
@@ -33,10 +35,14 @@ import { cn } from "@/lib/utils";
 
 const COPY_FEEDBACK_DURATION_MS = 2500;
 
-const STL_FILENAMES: Record<SkewPlane, string> = {
+const STL_FILENAMES: Record<CalibrationStlKey, string> = {
   xy: "calibration_xy_100mm.stl",
-  xz: "calibration_xz_100mm.stl",
-  yz: "calibration_yz_100mm.stl",
+  xyz: "calibration_xyz_80mm.stl",
+};
+
+const STL_BADGE_LABEL: Record<CalibrationStlKey, string> = {
+  xy: "XY",
+  xyz: "XYZ",
 };
 
 const PLANE_LABEL: Record<SkewPlane, string> = {
@@ -47,7 +53,7 @@ const PLANE_LABEL: Record<SkewPlane, string> = {
 
 export interface CalibrateTabProps {
   profiles: Record<string, SkewProfileData>;
-  stlPaths: Record<SkewPlane, string> | null;
+  stlPaths: CalibrationStlPaths | null;
   onExportStls: () => void;
   onSaveProfile: (payload: {
     name: string;
@@ -62,11 +68,11 @@ export interface CalibrateTabProps {
 }
 
 interface StlPathRowProps {
-  plane: SkewPlane;
+  stlKey: CalibrationStlKey;
   path: string;
 }
 
-function StlPathRow({ plane, path }: StlPathRowProps) {
+function StlPathRow({ stlKey, path }: StlPathRowProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isMountedRef = useRef(true);
@@ -131,7 +137,7 @@ function StlPathRow({ plane, path }: StlPathRowProps) {
     }, COPY_FEEDBACK_DURATION_MS);
   }
 
-  const planeLabel = PLANE_LABEL[plane];
+  const stlLabel = STL_BADGE_LABEL[stlKey];
 
   return (
     <div
@@ -140,13 +146,13 @@ function StlPathRow({ plane, path }: StlPathRowProps) {
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <Badge variant="active" className="shrink-0 font-mono">
-          {planeLabel}
+          {stlLabel}
         </Badge>
         <Input
           ref={inputRef}
           type="text"
           readOnly
-          aria-label={`${planeLabel} calibration STL path`}
+          aria-label={`${stlLabel} calibration STL path`}
           value={path}
           onFocus={(event) => event.currentTarget.select()}
           className="min-w-0 flex-1 font-mono text-xs text-muted-foreground"
@@ -164,9 +170,9 @@ function StlPathRow({ plane, path }: StlPathRowProps) {
           )}
         >
           {copyStatus === "copied"
-            ? `${planeLabel} path copied`
+            ? `${stlLabel} path copied`
             : copyStatus === "failed"
-              ? `Failed to copy ${planeLabel} path`
+              ? `Failed to copy ${stlLabel} path`
               : ""}
         </span>
         <Button type="button" variant="secondary" onClick={handleCopy}>
@@ -305,11 +311,11 @@ export function CalibrateTab({
         : null;
 
   const visibleStlEntries = activeModel.stlKeys
-    .map((plane) => {
-      const path = stlPaths?.[plane];
-      return path ? { plane, path } : null;
+    .map((stlKey) => {
+      const path = stlPaths?.[stlKey];
+      return path ? { stlKey, path } : null;
     })
-    .filter((entry): entry is { plane: SkewPlane; path: string } =>
+    .filter((entry): entry is { stlKey: CalibrationStlKey; path: string } =>
       Boolean(entry),
     );
 
@@ -374,22 +380,16 @@ export function CalibrateTab({
                   <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                     {model.stlKeys.length === 1 ? "Mapped STL" : "Mapped STLs"}
                   </span>
-                  {model.id === "full_3plane_block" ? (
-                    <span className="text-xs text-foreground">
-                      All 3 single-plane STLs (or external 3-plane block)
-                    </span>
-                  ) : (
-                    <div className="flex flex-col gap-0.5">
-                      {model.stlKeys.map((k) => (
-                        <code
-                          key={k}
-                          className="break-words font-mono text-xs text-foreground"
-                        >
-                          {STL_FILENAMES[k]}
-                        </code>
-                      ))}
-                    </div>
-                  )}
+                  <div className="flex flex-col gap-0.5">
+                    {model.stlKeys.map((k) => (
+                      <code
+                        key={k}
+                        className="break-words font-mono text-xs text-foreground"
+                      >
+                        {STL_FILENAMES[k]}
+                      </code>
+                    ))}
+                  </div>
                 </div>
               </button>
             );
@@ -403,8 +403,8 @@ export function CalibrateTab({
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <CardTitle>Prepare / Copy Calibration STL Paths</CardTitle>
             <CardDescription>
-              Materialize bundled 100 mm STL files into plugin storage, then
-              drag or use{" "}
+              Materialize bundled support-free calibration STL files into plugin
+              storage (no supports required), then drag or use{" "}
               <strong className="font-semibold text-foreground">
                 File &rarr; Import
               </strong>{" "}
@@ -423,8 +423,8 @@ export function CalibrateTab({
         <CardContent>
           {visibleStlEntries.length > 0 ? (
             <div className="flex flex-col gap-2">
-              {visibleStlEntries.map(({ plane, path }) => (
-                <StlPathRow key={plane} plane={plane} path={path} />
+              {visibleStlEntries.map(({ stlKey, path }) => (
+                <StlPathRow key={stlKey} stlKey={stlKey} path={path} />
               ))}
             </div>
           ) : (
@@ -434,8 +434,8 @@ export function CalibrateTab({
                 Prepare STL Paths
               </strong>{" "}
               to materialize the{" "}
-              {activeModel.stlKeys.map((p) => PLANE_LABEL[p]).join(", ")} 100 mm
-              calibration STL file(s) and reveal copyable paths.
+              {activeModel.stlKeys.map((k) => STL_BADGE_LABEL[k]).join(", ")}{" "}
+              support-free calibration STL file(s) and reveal copyable paths.
             </p>
           )}
         </CardContent>

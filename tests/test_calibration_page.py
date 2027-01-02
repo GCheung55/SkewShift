@@ -133,6 +133,8 @@ def _assert_offline_bundle_hygiene(html: str, label: str) -> None:
 
 def _parse_and_validate_binary_stl(
     raw: bytes,
+    *,
+    max_overhang_deg: float = 45.0,
 ) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
     assert len(raw) >= 84
     header = raw[:80]
@@ -141,6 +143,7 @@ def _parse_and_validate_binary_stl(
     assert tri_count > 0
     assert len(raw) == 84 + 50 * tri_count
 
+    min_nz = -math.sin(math.radians(max_overhang_deg)) - 1e-4
     edge_counts: dict[tuple[tuple[float, ...], tuple[float, ...]], int] = {}
     signed_volume = 0.0
     xs: list[float] = []
@@ -148,7 +151,7 @@ def _parse_and_validate_binary_stl(
     zs: list[float] = []
 
     offset = 84
-    for _ in range(tri_count):
+    for idx in range(tri_count):
         vals = struct.unpack("<12fH", raw[offset : offset + 50])
         offset += 50
         assert all(math.isfinite(v) for v in vals[:12])
@@ -159,6 +162,19 @@ def _parse_and_validate_binary_stl(
             xs.append(pt[0])
             ys.append(pt[1])
             zs.append(pt[2])
+        ab = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+        ac = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
+        nx = ab[1] * ac[2] - ab[2] * ac[1]
+        ny = ab[2] * ac[0] - ab[0] * ac[2]
+        nz = ab[0] * ac[1] - ab[1] * ac[0]
+        area2 = math.sqrt(nx * nx + ny * ny + nz * nz)
+        assert area2 > 1e-12, f"Degenerate triangle {idx}"
+        on_bed = a[2] <= 1e-5 and b[2] <= 1e-5 and c[2] <= 1e-5
+        if not on_bed:
+            unit_nz = nz / area2
+            assert unit_nz >= min_nz, (
+                f"Triangle {idx} exceeds max overhang {max_overhang_deg} deg (nz={unit_nz:.5f})"
+            )
         signed_volume += (
             a[0] * (b[1] * c[2] - b[2] * c[1])
             + a[1] * (b[2] * c[0] - b[0] * c[2])
@@ -327,8 +343,7 @@ def test_corrupt_store_surfaces_error_without_overwriting(tmp_path: Path) -> Non
 def test_export_calibration_stls_and_manifold_geometry(tmp_path: Path) -> None:
     expected_boxes = {
         "xy": ((0.0, 0.0, 0.0), (100.0, 100.0, 4.0)),
-        "xz": ((0.0, 0.0, 0.0), (100.0, 10.0, 100.0)),
-        "yz": ((0.0, 0.0, 0.0), (10.0, 100.0, 100.0)),
+        "xyz": ((0.0, 0.0, 0.0), (80.0, 80.0, 80.0)),
     }
 
     with install_orca_stub(tmp_path) as stub:
@@ -337,21 +352,29 @@ def test_export_calibration_stls_and_manifold_geometry(tmp_path: Path) -> None:
         msg = page.posted_messages[-1]
         assert msg["type"] == "calibration_stls_ready"
         stl_paths = msg["stl_paths"]
-        assert set(stl_paths.keys()) == {"xy", "xz", "yz"}
+        assert set(stl_paths.keys()) == {"xy", "xyz"}
 
         assets_dir = resources.files("skewshift").joinpath("assets")
-        for plane, fname in CALIBRATION_STL_FILES.items():
-            exported = Path(stl_paths[plane])
+        for key, fname in CALIBRATION_STL_FILES.items():
+            exported = Path(stl_paths[key])
             assert exported.is_file()
             assert exported.parent == tmp_path / "calibration_stls"
             raw = exported.read_bytes()
             assert raw == assets_dir.joinpath(fname).read_bytes()
-            bbox = _parse_and_validate_binary_stl(raw)
-            assert bbox == expected_boxes[plane]
+            bbox = _parse_and_validate_binary_stl(raw, max_overhang_deg=45.0)
+            assert bbox == expected_boxes[key]
 
         # Subsequent ready message includes already-exported stl_paths
         page.on_message({"type": "ready"})
         assert page.posted_messages[-1]["stl_paths"] == stl_paths
+
+
+def test_calibration_stls_match_generator_byte_for_byte() -> None:
+    from scripts.generate_calibration_stls import build_xy_frame_stl, build_xyz_triad_stl
+
+    assets_dir = resources.files("skewshift").joinpath("assets")
+    assert build_xy_frame_stl() == assets_dir.joinpath("calibration_xy_100mm.stl").read_bytes()
+    assert build_xyz_triad_stl() == assets_dir.joinpath("calibration_xyz_80mm.stl").read_bytes()
 
 
 def test_page_rejects_control_characters_in_profile_name(tmp_path: Path) -> None:

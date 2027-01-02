@@ -4,8 +4,8 @@ import { GuideTab } from "@/page/GuideTab";
 
 const ALL_SECTION_TITLES = [
   "XY Frame",
-  "XZ / YZ Guides",
-  "Full 3-Plane Block",
+  "XZ / YZ Corner Triad",
+  "Full 3-Plane Calibration",
   "Profiles, Naming &amp; Collision Rules",
   "Activating SkewShift in Global &amp; Preset Config",
   "Double-Compensation Warning &amp; Firmware Coexistence",
@@ -28,44 +28,49 @@ describe("GuideTab", () => {
     expect(html).toContain("calibration_xy_100mm.stl");
     expect(html).toContain("AB = AD = 0.5 * sqrt(AC² + BD²)");
     expect(html).toContain('role="note"');
+    expect(html).toContain('role="img"');
     expect(html).toContain('data-state="open"');
-    expect(html).not.toContain("calibration_xz_100mm.stl");
+    expect(html).not.toContain("calibration_xyz_80mm.stl");
     assertNoForbiddenMarkup(html);
   });
 
-  it("expands calibrate-xy when controlled via openSection", () => {
+  it("expands calibrate-xy with corrected A/D/B/C corner mapping and inline SVG diagram", () => {
     const html = renderToStaticMarkup(<GuideTab openSection="calibrate-xy" />);
 
     expect(html).toContain("calibration_xy_100mm.stl");
     expect(html).toContain("elephant&#x27;s foot");
+    expect(html).toContain("(front-right along");
+    expect(html).toContain("(back-left along");
     expect(html).toContain("AC");
     expect(html).toContain("BD");
     expect(html).toContain("equal legs");
+    expect(html).toContain('role="img"');
+    expect(html).toContain("var(--ss-brand-cyan)");
+    expect(html).toContain("var(--ss-brand-emerald)");
     assertNoForbiddenMarkup(html);
   });
 
-  it("expands calibrate-xz-yz when controlled via openSection", () => {
+  it("expands calibrate-xz-yz with 80 mm support-free corner triad and inline SVG diagram", () => {
     const html = renderToStaticMarkup(
       <GuideTab openSection="calibrate-xz-yz" />,
     );
 
-    expect(html).toContain("calibration_xz_100mm.stl");
-    expect(html).toContain("calibration_yz_100mm.stl");
-    expect(html).toContain("upright");
-    expect(html).toContain("vertical Z axis");
+    expect(html).toContain("calibration_xyz_80mm.stl");
+    expect(html).toContain("no supports required");
+    expect(html).toContain("45° pointed-roof");
+    expect(html).toContain('role="img"');
     expect(html).not.toContain("AB = AD = 0.5 * sqrt(AC² + BD²)");
     assertNoForbiddenMarkup(html);
   });
 
-  it("expands calibrate-3plane when controlled via openSection", () => {
+  it("expands calibrate-3plane with 80 mm triad, optional 100 mm XY pairing, and external tools note", () => {
     const html = renderToStaticMarkup(
       <GuideTab openSection="calibrate-3plane" />,
     );
 
     expect(html).toContain("calibration_xy_100mm.stl");
-    expect(html).toContain("calibration_xz_100mm.stl");
-    expect(html).toContain("calibration_yz_100mm.stl");
-    expect(html).toContain("external 3-plane calibration block");
+    expect(html).toContain("calibration_xyz_80mm.stl");
+    expect(html).toContain("CaliLantern");
     expect(html).toContain("3-axis shear compensation");
     assertNoForbiddenMarkup(html);
   });

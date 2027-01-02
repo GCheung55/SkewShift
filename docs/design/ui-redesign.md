@@ -12,7 +12,7 @@ SkewShift ships two offline HTML interfaces inside OrcaSlicer: a top-level calib
 
 This design replaces those hand-written vanilla HTML/JS templates with a Vite, React, TypeScript, Tailwind CSS v4, and shadcn/ui codebase under `ui/` that compiles into two standalone offline HTML bundles (`src/skewshift/ui/page.html` and `src/skewshift/ui/config.html`). The compiled HTML bundles are gitignored and generated via a `hatchling` custom build hook (`hatch_build.py`), `scripts/dev.py` wrappers, a single SHA-pinned CI build job passing artifacts downstream, and Node.js build steps in `.github/workflows/release.yml` (matching HullGuard, a companion OrcaSlicer plugin repository that uses the same Vite and Hatchling offline config-UI build pattern).
 
-The redesign keeps SkewShift's existing v1 Python backend, name-keyed `profiles.json` (`schema_version: 1`), bundled 100 mm calibration STL assets, and retained OrcaSlicer `PluginConfig` bridge methods (`window.orca.getConfig()` and `saveConfig()`). For OrcaSlicer Nightly's injected `plugin-config-ui.js` (the host bridge script provided to custom config UIs), it additionally adopts optional `getContext()`, `restoreDefaults()`, `onConfig()`, and `onTheme()` methods. New user-facing capabilities include model-guided calibration presets, guarded profile CRUD with dirty-state interception, an offline firmware command generator with a mandatory user-risk disclaimer, an inline help guide, and a scope-aware configuration dialog for Global Configuration and Preset Post-Processing.
+The redesign keeps SkewShift's existing v1 Python backend, name-keyed `profiles.json` (`schema_version: 1`), bundled support-free calibration STL assets (`calibration_xy_100mm.stl` and `calibration_xyz_80mm.stl`), and retained OrcaSlicer `PluginConfig` bridge methods (`window.orca.getConfig()` and `saveConfig()`). For OrcaSlicer Nightly's injected `plugin-config-ui.js` (the host bridge script provided to custom config UIs), it additionally adopts optional `getContext()`, `restoreDefaults()`, `onConfig()`, and `onTheme()` methods. New user-facing capabilities include model-guided calibration presets, guarded profile CRUD with dirty-state interception, an offline firmware command generator with a mandatory user-risk disclaimer, an inline help guide, and a scope-aware configuration dialog for Global Configuration and Preset Post-Processing.
 
 ## The Problem
 
@@ -27,7 +27,7 @@ SkewShift's current UI (`src/skewshift/ui/page.html` and `src/skewshift/ui/confi
 
 - **Two gitignored offline single-file HTML bundles**: Build `src/skewshift/ui/page.html` and `src/skewshift/ui/config.html` via two sequential Vite + `vite-plugin-singlefile` passes with all JS, CSS, and assets inlined and zero runtime network fetches, CDNs, URL routing, or `window.history` calls. Package both bundles in wheels via `hatchling>=1.27` (`hatch_build.py`) and one SHA-pinned CI build job without installing Node.js in the 9-cell OS×Python matrix (3 OSes × 3 Python versions in `ci.yml`) or requiring Node.js at runtime.
 - **Four-tab `SkewShift` page (`page.html`)**: Provide a header plus four horizontal tabs (`Calibrate & Models`, `Profiles`, `Firmware Commands`, `Guide / How-To`) with no sidebar. Preserve existing `diagonal`/`angle`/`tangent` input modes and place existing v1 `global_settings` (`arc_tolerance_mm`, `arc_min_segment_mm`, `out_of_bounds_policy`, `allow_firmware_skew_coexistence`) in a collapsed-by-default `"Advanced Post-Processor Settings"` accordion at the bottom of the `Profiles` tab with its own independent Save action (`save_global_settings`), clearly labeled as global across all profiles.
-- **Model-guided calibration mapped to existing STLs**: Let users choose `xy_frame`, `xz_yz_guides`, or `full_3plane_block` to toggle matching plane measurement inputs, jump to the matching guide section, and prepare/copy paths to the existing bundled 100 mm plane STLs (`calibration_xy_100mm.stl`, `calibration_xz_100mm.stl`, `calibration_yz_100mm.stl`) stored in `<plugin.storage()>/calibration_stls/`.
+- **Model-guided calibration mapped to support-free STLs**: Let users choose `xy_frame`, `xz_yz_guides`, or `full_3plane_block` to toggle matching plane measurement inputs, jump to the matching guide section, and prepare/copy paths to the bundled support-free STLs (`calibration_xy_100mm.stl`, `calibration_xyz_80mm.stl`) stored in `<plugin.storage()>/calibration_stls/`.
 - **Protected profile CRUD and dirty-state semantics**: Trim and reject empty profile names, enforce case-insensitive uniqueness, block name collisions on overwrite, auto-suffix collisions on Save as New Copy (`<Base Name> (Copy)`, `<Base Name> (Copy 2)`, ...), require permanent-removal confirmation on delete, detect and normalize dangling global or preset profile references on next `config.html` load (with a non-blocking notice) and on slice (`RecoverableError`, i.e., `orca.PluginResult.RecoverableError`), and prompt before discarding unsaved profile edits on tab switches, profile swaps, or Cancel (Reset).
 - **Offline firmware command generator, liability disclaimer, and guide**: Generate offline skew commands for Klipper and RepRapFirmware (documented), Marlin (`SKEW_CORRECTION` compile-time gate), and Bambu Lab (unsupported/manual-only `M1005` caveats), paired with a prominent, non-dismissible at-your-own-risk disclaimer banner across all firmware targets stating users are solely responsible for reviewing and applying generated firmware commands at their own risk and the SkewShift author assumes no responsibility or liability for printer behavior or damage. Provide a collapsible Guide / How-To accordion and display official documentation URLs with copy-URL controls instead of `<a target="_blank">` links.
 - **Scope-aware `config.html` using OrcaSlicer `PluginConfig` inheritance**: Serve Global Configuration and Preset Post-Processing from one bundle using `readHostContext()` (`window.orca.getContext?.()`). When `getContext()` is present, persist global defaults and preset overrides through `saveConfig({ profile })` and clear preset overrides via `restoreDefaults()` (never fabricating a parent `<Name>` when an override hides it). When `getContext()` is absent on older hosts, render a scope-neutral selector without fabricating inheritance claims or calling `restoreDefaults()`. Honor `context.readOnly` on read-only presets (e.g., system presets).
@@ -237,11 +237,14 @@ export interface ProfilesDocument {
   profiles: Record<string, SkewProfileData>;
 }
 
+export type CalibrationStlKey = "xy" | "xyz";
+export type CalibrationStlPaths = Record<CalibrationStlKey, string>;
+
 export interface CalibrationModelSpec {
   id: CalibrationModelId;
   label: string;
   planes: SkewPlane[];
-  stlKeys: SkewPlane[];
+  stlKeys: CalibrationStlKey[];
   guideSectionId: string;
   description: string;
 }
@@ -264,9 +267,9 @@ export type HostToPageMessage =
       type: "state_sync";
       global_settings: GlobalPostProcessorSettings;
       profiles: Record<string, SkewProfileData>;
-      stl_paths: Record<SkewPlane, string> | null;
+      stl_paths: CalibrationStlPaths | null;
     }
-  | { type: "calibration_stls_ready"; stl_paths: Record<SkewPlane, string> }
+  | { type: "calibration_stls_ready"; stl_paths: CalibrationStlPaths }
   | { type: "error"; code: string; message: string; field: string | null };
 ```
 
@@ -279,13 +282,13 @@ export type HostToPageMessage =
 | `out_of_bounds_policy` | `"error"` | `"error"` \| `"log"` | Fails slice (`RecoverableError`) or logs warning when sheared coordinates exceed `printable_area` |
 | `allow_firmware_skew_coexistence` | `false` | `boolean` | Permits preamble firmware skew commands (`SET_SKEW`, `SKEW_PROFILE`, `M852`) at slice time without `RecoverableError` |
 
-`CALIBRATION_MODELS` mapping onto the existing three 100 mm single-plane STLs:
+`CALIBRATION_MODELS` mapping onto the two bundled support-free STLs (see [#103](https://github.com/GCheung55/SkewShift/issues/103)):
 
 | `CalibrationModelId` | Active `planes` | Mapped Bundled STLs (`stlKeys`) | Guide Jump Target |
 | --- | --- | --- | --- |
 | `xy_frame` | `["xy"]` | `["xy"]` (`calibration_xy_100mm.stl`) | `calibrate-xy` |
-| `xz_yz_guides` | `["xz", "yz"]` | `["xz", "yz"]` (`calibration_xz_100mm.stl`, `calibration_yz_100mm.stl`) | `calibrate-xz-yz` |
-| `full_3plane_block` | `["xy", "xz", "yz"]` | `["xy", "xz", "yz"]` (all 3 single-plane STLs; notes user may also measure an external 3-plane block) | `calibrate-3plane` |
+| `xz_yz_guides` | `["xz", "yz"]` | `["xyz"]` (`calibration_xyz_80mm.stl`) | `calibrate-xz-yz` |
+| `full_3plane_block` | `["xy", "xz", "yz"]` | `["xyz"]` (`calibration_xyz_80mm.stl`) | `calibrate-3plane` |
 
 #### 3.2 `scope.ts` — Config UI Snapshot, Host Context & Effective Binding
 
@@ -376,8 +379,8 @@ On mount, `page.html` registers `window.orca.onMessage(...)` **before** calling 
 | JS → Py | `save_profile` | `{ type: "save_profile", name, previous_name, profile, allow_overwrite }`; Python enforces case-insensitive uniqueness via `.casefold()` |
 | JS → Py | `delete_profile` | `{ type: "delete_profile", name }` |
 | JS → Py | `save_global_settings` | `{ type: "save_global_settings", global_settings }` |
-| JS → Py | `export_calibration_stls` | `{ type: "export_calibration_stls" }`; materializes all 3 STLs into `<plugin.storage()>/calibration_stls/` and replies with `calibration_stls_ready` |
-| Py → JS | `calibration_stls_ready` | `{ type: "calibration_stls_ready", stl_paths: { xy, xz, yz } }` |
+| JS → Py | `export_calibration_stls` | `{ type: "export_calibration_stls" }`; materializes bundled STLs into `<plugin.storage()>/calibration_stls/` and replies with `calibration_stls_ready` |
+| Py → JS | `calibration_stls_ready` | `{ type: "calibration_stls_ready", stl_paths: { xy, xyz } }` |
 | Py → JS | `error` | `{ type: "error", code, message, field }` |
 
 Per OrcaSlicer's [Pages API](https://www.orcaslicer.com/wiki/developer_reference/plugin_development/api_reference/pages.html), links that would open a new window navigate the plugin tab itself. External firmware documentation references in `page.html` render as read-only selectable `<input>` rows (`CopyableUrlRow`) with a Copy URL button (and optional `execCommand("copy")` fallback) instead of `<a target="_blank">` links.
